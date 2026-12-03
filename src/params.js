@@ -22,11 +22,11 @@ export const UI_TRACKS = 4;
 
 export const PAGES = Object.freeze([
   { id: 'sorgente', name: 'Sorgente', enabled: true },
-  { id: 'grani', name: 'Grani', enabled: false },
+  { id: 'grani', name: 'Grani', enabled: false, phase: 3 },
   { id: 'filtro', name: 'Filtro', enabled: true },
-  { id: 'colore', name: 'Colore', enabled: false },
-  { id: 'spazio', name: 'Spazio', enabled: false },
-  { id: 'mod', name: 'Mod', enabled: false },
+  { id: 'colore', name: 'Colore', enabled: false, phase: 4 },
+  { id: 'spazio', name: 'Spazio', enabled: false, phase: 4 },
+  { id: 'mod', name: 'Mod', enabled: false, phase: 5 },
   { id: 'mix', name: 'Mix', enabled: true },
 ]);
 

@@ -117,9 +117,14 @@ export class App {
       b.textContent = p.name;
       b.dataset.page = p.id;
       b.setAttribute('role', 'tab');
-      b.disabled = !p.enabled;
-      b.title = p.enabled ? `${p.name} (Shift+${i + 1})` : `${p.name}: in arrivo`;
-      b.addEventListener('click', () => this.selectPage(p.id));
+      // Le pagine non ancora implementate restano toccabili e spiegano quando arrivano.
+      b.classList.toggle('soon', !p.enabled);
+      b.setAttribute('aria-disabled', String(!p.enabled));
+      b.title = p.enabled ? `${p.name} (Shift+${i + 1})` : `${p.name}: in arrivo nella fase ${p.phase}`;
+      b.addEventListener('click', () => {
+        if (p.enabled) this.selectPage(p.id);
+        else this.toast(`${p.name}: non ancora disponibile, arriva nella fase ${p.phase}`);
+      });
       this.$pages.appendChild(b);
     });
     for (let i = 0; i < 8; i++) {
