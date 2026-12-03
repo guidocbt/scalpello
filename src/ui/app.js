@@ -2,10 +2,11 @@
 // display, pannello di esecuzione (tastiera/pad) e scorciatoie da tastiera.
 import {
   PAGES, UI_TRACKS, NUM_TRACKS, trackParamsForPage, trackParamIndex, paramIndex,
+  pageBanks, pageButtons,
 } from '../params.js';
 import { TELE, trackTele } from '../telemetry.js';
 import { TAPE_CMD, TAPE_STATE } from '../dsp/tapeLooper.js';
-import { SOURCE_MODE, SOURCE_INPUT } from '../dsp/track.js';
+import { SOURCE_MODE } from '../dsp/track.js';
 import { Encoder } from './encoder.js';
 import { Display } from './display.js';
 import { PlayPanel } from './playPanel.js';
@@ -27,6 +28,7 @@ export class App {
     this.audio = audio;
     this.track = 0;
     this.page = 'sorgente';
+    this.banks = {}; // banco di encoder scelto per pagina (0 = A)
     this.encoders = [];
     this.lastPeaksVersion = -1;
     this.lastPeaksRequest = 0;
@@ -70,12 +72,13 @@ export class App {
         <button class="t-quant toggle" data-cmd="quant" title="Quantizza la lunghezza alla battuta (Q)">QUANT</button>
         <button class="view-toggle" title="Mostra pad o encoder (telefono)">KNOB</button>
       </section>
+      <section class="page-row hidden"></section>
       <nav class="pages" role="tablist" aria-label="Pagine"></nav>
       <section class="encoders"></section>
       <section class="mixrow hidden"></section>
       <div class="overlay start-overlay">
         <button class="start-btn">TOCCA PER AVVIARE L'AUDIO</button>
-        <p class="hint">1–4 tracce · Shift+1–7 o [ ] pagine · spazio play/stop · R rec · L carica · Q quant · I mic<br>
+        <p class="hint">1–4 tracce · Shift+1–7 o [ ] pagine · spazio play/stop · R rec · L carica · Q quant · I mic · B banco encoder<br>
         In Poly/Slice: A W S E D F T G Y H U J K suonano, Z/X cambiano ottava o banco.</p>
       </div>
       <div class="overlay resume-overlay hidden"><button class="resume-btn">AUDIO SOSPESO — TOCCA PER RIPRENDERE</button></div>
@@ -98,6 +101,7 @@ export class App {
     this.$inputs = $('.inputs');
     this.$sourceRow = $('.source-row');
     this.$mixrow = $('.mixrow');
+    this.$pageRow = $('.page-row');
     this.$file = $('.file-input');
     this.display = new Display($('.display'));
     this.play = new PlayPanel((note, vel, on) => this.audio.note(this.track, note, vel, on));
@@ -160,6 +164,15 @@ export class App {
       const b = e.target.closest('button');
       if (!b) return;
       const i = trackParamIndex(Number(b.dataset.t), b.dataset.k);
+      this.store.set(i, this.store.get(i) >= 0.5 ? 0 : 1);
+    });
+
+    // Riga della pagina: pulsanti (es. GRANI ON / FREEZE) e cambio banco A/B
+    this.$pageRow.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.bank !== undefined) { this.setBank(Number(b.dataset.bank)); return; }
+      const i = trackParamIndex(this.track, b.dataset.k);
       this.store.set(i, this.store.get(i) >= 0.5 ? 0 : 1);
     });
 
@@ -230,7 +243,55 @@ export class App {
     this.lastPeaksVersion = -1;
     this.display.setPeaks(null, 0, null);
     this.refreshSourceRow();
+    this.buildPageRow();
     this.bindEncoders();
+  }
+
+  setBank(b) {
+    const n = pageBanks(this.page);
+    this.banks[this.page] = ((b % n) + n) % n;
+    this.refreshPageRow();
+    this.bindEncoders();
+  }
+
+  /** Riga sopra le tab: pulsanti della pagina e, se servono, i banchi di encoder. */
+  buildPageRow() {
+    const row = this.$pageRow;
+    row.textContent = '';
+    const btns = pageButtons(this.track, this.page);
+    const banks = pageBanks(this.page);
+    for (const p of btns) {
+      const b = document.createElement('button');
+      b.className = 'toggle';
+      b.dataset.k = p.key;
+      b.textContent = p.short;
+      b.title = p.name;
+      row.appendChild(b);
+    }
+    if (banks > 1) {
+      const seg = document.createElement('div');
+      seg.className = 'seg banks';
+      seg.setAttribute('role', 'radiogroup');
+      seg.setAttribute('aria-label', 'Banco di encoder');
+      for (let k = 0; k < banks; k++) {
+        const b = document.createElement('button');
+        b.dataset.bank = String(k);
+        b.textContent = `BANCO ${String.fromCharCode(65 + k)}`;
+        b.title = 'Cambia banco di encoder (B)';
+        seg.appendChild(b);
+      }
+      row.appendChild(seg);
+    }
+    row.classList.toggle('hidden', btns.length === 0 && banks <= 1);
+    this.refreshPageRow();
+  }
+
+  refreshPageRow() {
+    const bank = this.banks[this.page] || 0;
+    for (const b of this.$pageRow.querySelectorAll('button')) {
+      if (b.dataset.bank !== undefined) b.classList.toggle('on', Number(b.dataset.bank) === bank);
+      else b.classList.toggle('on', this.store.get(trackParamIndex(this.track, b.dataset.k)) >= 0.5);
+    }
   }
 
   selectPage(id) {
@@ -241,6 +302,7 @@ export class App {
     this.$sourceRow.classList.toggle('hidden', id !== 'sorgente');
     this.root.classList.toggle('on-source', id === 'sorgente');
     this.$mixrow.classList.toggle('hidden', id !== 'mix');
+    this.buildPageRow();
     this.bindEncoders();
   }
 
@@ -251,7 +313,7 @@ export class App {
   }
 
   bindEncoders() {
-    const params = trackParamsForPage(this.track, this.page, this.sourceMode());
+    const params = trackParamsForPage(this.track, this.page, this.sourceMode(), this.banks[this.page] || 0);
     this.encoders.forEach((e, i) => {
       const p = params[i];
       // Nella pagina MIX l'etichetta dice di quale traccia è il parametro.
@@ -300,6 +362,7 @@ export class App {
       this.refreshSourceRow();
     }
     this.refreshMixRow();
+    this.refreshPageRow();
   }
 
   tapeState() {
@@ -455,6 +518,7 @@ export class App {
         case 'Backspace': this.transport('clear'); break;
         case 'BracketLeft': this.stepPage(-1); break;
         case 'BracketRight': this.stepPage(1); break;
+        case 'KeyB': this.setBank((this.banks[this.page] || 0) + 1); break;
         default: return;
       }
       e.preventDefault();
@@ -513,7 +577,15 @@ export class App {
       this.$cpu.textContent = `DSP ${cpu.toFixed(1)}% · ${Math.round(this.audio.latencyMs)} ms`;
       this.$cpu.classList.toggle('warn', cpu > 60);
     }
-    this.display.draw(tele, t, NUM_TRACKS, SOURCE_INPUT);
+    if (this.page === 'grani') {
+      const gv = this.grainView || (this.grainView = { position: 0, spray: 0, on: false });
+      gv.position = this.store.get(trackParamIndex(t, 'grains.position'));
+      gv.spray = this.store.get(trackParamIndex(t, 'grains.spray'));
+      gv.on = this.store.get(trackParamIndex(t, 'grains.on')) >= 0.5;
+      this.display.draw(tele, t, 'grains', gv);
+    } else {
+      this.display.draw(tele, t);
+    }
     requestAnimationFrame(() => this.frame());
   }
 }

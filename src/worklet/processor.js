@@ -7,6 +7,7 @@ import {
 import { TELE, TELE_SIZE, trackTele } from '../telemetry.js';
 import { PEAK_BIN_SHIFT } from '../dsp/sampleBuffer.js';
 import { NUM_VOICES } from '../dsp/sampler.js';
+import { MAX_GRAINS, GRAIN_PEAK_BINS } from '../dsp/grains.js';
 
 const MAX_BLOCK = 128;
 const METER_DECAY_PER_SEC = 0.05; // il picco scende al 5% in un secondo
@@ -43,6 +44,7 @@ class ScalpelloProcessor extends AudioWorkletProcessor {
     this.cpuWindowBlocks = Math.max(1, Math.round((CPU_WINDOW_SEC * sampleRate) / MAX_BLOCK));
     this.teleEvery = Math.max(1, Math.round(sampleRate / MAX_BLOCK / 30)); // ~30 Hz
     this.teleCounter = 0;
+    this.grainTeleCounter = 0;
 
     this.port.onmessage = (e) => this.onMessage(e.data);
   }
@@ -106,6 +108,8 @@ class ScalpelloProcessor extends AudioWorkletProcessor {
 
   writeTelemetry() {
     const e = this.engine;
+    // I dati dei grani (≈ 450 valori per traccia) bastano a ~60 Hz: uno ogni 6 blocchi.
+    this.grainTeleCounter = (this.grainTeleCounter + 1) % 6;
     const tele = this.tele;
     this.decay(TELE.MASTER_L, e.masterPeakL);
     this.decay(TELE.MASTER_R, e.masterPeakR);
@@ -136,6 +140,22 @@ class ScalpelloProcessor extends AudioWorkletProcessor {
         tele[trackTele(t, TELE.T_XFADE)] = 0;
       }
       for (let v = 0; v < NUM_VOICES; v++) tele[trackTele(t, TELE.T_VOICE_0 + v)] = sm.voicePosition(v);
+      // Grani: solo quando servono (attivi o con grani in corso) per non sprecare tempo.
+      const gc = tr.grains;
+      tele[trackTele(t, TELE.T_GRAIN_COUNT)] = gc.activeCount;
+      tele[trackTele(t, TELE.T_GRAIN_FROZEN)] = gc.freeze;
+      if (this.grainTeleCounter === 0) {
+        const base = trackTele(t, 0);
+        for (let g = 0; g < MAX_GRAINS; g++) {
+          tele[base + TELE.T_GRAIN_DELAY_0 + g] = gc.grainDelay(g);
+          tele[base + TELE.T_GRAIN_PITCH_0 + g] = gc.gPitch[g];
+          tele[base + TELE.T_GRAIN_PHASE_0 + g] = gc.grainPhase(g);
+        }
+        for (let b = 0; b < GRAIN_PEAK_BINS; b++) {
+          tele[base + TELE.T_GRAIN_BIN_DELAY_0 + b] = gc.binDelay(b);
+          tele[base + TELE.T_GRAIN_PEAK_0 + b] = gc.peaks[b];
+        }
+      }
     }
   }
 

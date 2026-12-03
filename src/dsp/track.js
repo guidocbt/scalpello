@@ -1,4 +1,4 @@
-// Una traccia: SORGENTE (Nastro | Poly | Slice) → (GRANI) → FILTRO → (COLORE) → (SPAZIO)
+// Una traccia: SORGENTE (Nastro | Poly | Slice) → GRANI → FILTRO → (COLORE) → (SPAZIO)
 // → livello, pan, mute/solo. Gli stadi tra parentesi arrivano nelle fasi successive.
 
 import { MODULE } from './ids.js';
@@ -7,6 +7,7 @@ import { SampleBuffer } from './sampleBuffer.js';
 import { TapeLooper } from './tapeLooper.js';
 import { Sampler } from './sampler.js';
 import { SvfFilter } from './svf.js';
+import { GrainCloud } from './grains.js';
 
 export const TRACK_PARAM = Object.freeze({
   LEVEL: 0, // dB, -60 = silenzio
@@ -29,6 +30,7 @@ export class Track {
     this.sample = new SampleBuffer(maxTapeSeconds);
     this.tape = new TapeLooper(this.sample);
     this.sampler = new Sampler(this.sample);
+    this.grains = new GrainCloud();
     this.filter = new SvfFilter();
     this.sLevel = new Smoother(1);
     this.sPan = new Smoother(0);
@@ -51,6 +53,7 @@ export class Track {
         break;
       case MODULE.TAPE: this.tape.setSmoothingMs(id, ms); break;
       case MODULE.SAMPLER: this.sampler.setSmoothingMs(id, ms); break;
+      case MODULE.GRAINS: this.grains.setSmoothingMs(id, ms); break;
       case MODULE.FILTER: this.filter.setSmoothingMs(id, ms); break;
       default: break;
     }
@@ -61,6 +64,7 @@ export class Track {
     this.bufR = new Float32Array(maxBlockSize);
     this.tape.prepare(sampleRate, maxBlockSize); // prepara anche il buffer condiviso
     this.sampler.prepare(sampleRate, maxBlockSize);
+    this.grains.prepare(sampleRate, maxBlockSize);
     this.filter.prepare(sampleRate, maxBlockSize);
     this.sLevel.prepare(sampleRate);
     this.sPan.prepare(sampleRate);
@@ -89,6 +93,7 @@ export class Track {
         break;
       case MODULE.TAPE: this.tape.setParam(id, value); break;
       case MODULE.SAMPLER: this.sampler.setParam(id, value); break;
+      case MODULE.GRAINS: this.grains.setParam(id, value); break;
       case MODULE.FILTER: this.filter.setParam(id, value); break;
       default: break;
     }
@@ -127,6 +132,7 @@ export class Track {
     const bL = this.bufL, bR = this.bufR;
     this.tape.process(inL, inR, bL, bR, n);
     this.sampler.processAdd(bL, bR, n);
+    this.grains.process(bL, bR, bL, bR, n);
     this.filter.process(bL, bR, bL, bR, n);
     let pL = 0, pR = 0;
     for (let i = 0; i < n; i++) {

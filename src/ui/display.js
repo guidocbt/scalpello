@@ -5,6 +5,7 @@ import { TELE, trackTele } from '../telemetry.js';
 import { TAPE_STATE } from '../dsp/tapeLooper.js';
 import { PEAK_BIN_SHIFT } from '../dsp/sampleBuffer.js';
 import { NUM_VOICES } from '../dsp/sampler.js';
+import { MAX_GRAINS, GRAIN_PEAK_BINS, GRAIN_BUFFER_SECONDS } from '../dsp/grains.js';
 
 const STATE_LABEL = {
   [TAPE_STATE.EMPTY]: 'VUOTO',
@@ -34,6 +35,10 @@ const C = {
   meterLow: '#8fbf5a',
   meterMid: '#e5c14a',
   meterHigh: '#ff3b2f',
+  grain: '#f6a46b',
+  grainRev: '#5fd0c0',
+  band: 'rgba(232, 120, 58, 0.12)',
+  frozen: 'rgba(95, 208, 192, 0.10)',
 };
 
 function dbNorm(lin) {
@@ -68,15 +73,76 @@ export class Display {
     this.slices = slices || null;
   }
 
-  draw(tele, track) {
+  /**
+   * view 'grains': vista della nuvola di grani (pagina GRANI). grain = { position, spray, on }.
+   */
+  draw(tele, track, view, grain) {
     const g = this.ctx;
     const { w, h, dpr } = this;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = C.bg;
     g.fillRect(0, 0, w, h);
     const meterW = 46;
-    this._drawWave(g, tele, track, 0, 0, w - meterW - 10, h);
+    if (view === 'grains') this._drawGrains(g, tele, track, 0, 0, w - meterW - 10, h, grain);
+    else this._drawWave(g, tele, track, 0, 0, w - meterW - 10, h);
     this._drawMeters(g, tele, track, w - meterW, 0, meterW, h);
+  }
+
+  // Asse x: tempo all'indietro nel buffer circolare, "ora" a destra. Asse y: pitch del grano.
+  _drawGrains(g, tele, track, x0, y0, w, h, grain) {
+    const base = trackTele(track, 0);
+    const frozen = tele[base + TELE.T_GRAIN_FROZEN] >= 0.5;
+    const count = tele[base + TELE.T_GRAIN_COUNT] | 0;
+    const top = y0 + 18, bh = h - 30, mid = top + bh / 2;
+    const xOf = (delay) => x0 + (1 - delay) * w;
+
+    if (frozen) { g.fillStyle = C.frozen; g.fillRect(x0, top, w, bh); }
+    // Banda POSIZIONE … POSIZIONE + SPRAY
+    if (grain) {
+      const a = Math.min(1, grain.position), b = Math.min(1, grain.position + grain.spray);
+      g.fillStyle = C.band;
+      g.fillRect(xOf(b), top, Math.max(2, xOf(a) - xOf(b)), bh);
+      g.fillStyle = C.loopEdge;
+      g.fillRect(xOf(a) - 1, top, 2, bh);
+    }
+    // Panoramica del materiale nel buffer
+    g.fillStyle = C.waveDim;
+    const bw = Math.max(1, w / GRAIN_PEAK_BINS);
+    for (let b = 0; b < GRAIN_PEAK_BINS; b++) {
+      const d = tele[base + TELE.T_GRAIN_BIN_DELAY_0 + b];
+      const pk = Math.min(1, tele[base + TELE.T_GRAIN_PEAK_0 + b]);
+      const hh = Math.max(1, pk * bh * 0.9);
+      g.fillRect(xOf(d) - bw / 2, mid - hh / 2, bw, hh);
+    }
+    // Linea dello zero di pitch
+    g.fillStyle = C.grid;
+    g.fillRect(x0, mid, w, 1);
+    // Grani
+    for (let k = 0; k < MAX_GRAINS; k++) {
+      const d = tele[base + TELE.T_GRAIN_DELAY_0 + k];
+      if (d < 0) continue;
+      const pitch = tele[base + TELE.T_GRAIN_PITCH_0 + k];
+      const ph = tele[base + TELE.T_GRAIN_PHASE_0 + k];
+      const y = mid - Math.max(-1, Math.min(1, pitch / 24)) * (bh / 2 - 6);
+      const r = 1.5 + 4.5 * Math.sin(Math.PI * Math.max(0, Math.min(1, ph)));
+      g.fillStyle = C.grain;
+      g.globalAlpha = 0.85;
+      g.beginPath();
+      g.arc(xOf(d), y, r, 0, 2 * Math.PI);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+    // Testina ("ora")
+    g.fillStyle = frozen ? C.grainRev : C.head;
+    g.fillRect(x0 + w - 2, top, 2, bh);
+
+    g.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    g.textBaseline = 'top';
+    g.fillStyle = C.text;
+    g.fillText(`GRANI ${grain && grain.on ? 'ON' : 'OFF'} · ${count}`, x0 + 6, y0 + 3);
+    g.fillStyle = frozen ? C.grainRev : C.dim;
+    const right = frozen ? 'FREEZE' : `−${GRAIN_BUFFER_SECONDS}s … ora`;
+    g.fillText(right, x0 + w - g.measureText(right).width - 6, y0 + 3);
   }
 
   _drawWave(g, tele, track, x0, y0, w, h) {

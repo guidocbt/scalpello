@@ -1,5 +1,6 @@
 // Formattazione dei valori per unità.
 const MODES = ['LP', 'BP', 'HP', 'NOTCH'];
+const SHAPES = ['HANN', 'TRAP', 'PERC'];
 
 export function formatValue(p, v) {
   switch (p.unit) {
@@ -35,6 +36,8 @@ export function formatValue(p, v) {
       if (f > 0.96) return { text: MODES[i + 1], unit: '' };
       return { text: `${MODES[i]}›${MODES[i + 1]}`, unit: `${Math.round(f * 100)}%` };
     }
+    case 'shape':
+      return { text: SHAPES[Math.max(0, Math.min(2, Math.round(v)))], unit: '' };
     case 'bpm':
       return { text: v.toFixed(1), unit: 'bpm' };
     default:

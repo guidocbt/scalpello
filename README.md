@@ -31,7 +31,7 @@ Le scelte di progetto sono in [DECISIONS.md](DECISIONS.md).
 
 - [x] Fase 1 — scheletro: worklet, registro parametri, traccia 1 con Nastro + Filtro, 8 encoder
 - [x] Fase 2 — 4 tracce, mixer, Poly, Slice, caricamento file, ricampionamento del master
-- [ ] Fase 3 — Grani
+- [x] Fase 3 — Grani: buffer live di 8 s, 64 grani per traccia, freeze, banchi A/B
 - [ ] Fase 4 — Colore, Spazio
 - [ ] Fase 5 — Modulatori
 - [ ] Fase 6 — MIDI, clock, MIDI learn
@@ -49,6 +49,7 @@ Le scelte di progetto sono in [DECISIONS.md](DECISIONS.md).
 | I | microfono on/off |
 | L | carica un file (in NASTRO) |
 | Backspace | cancella il campione |
+| B | banco di encoder successivo (pagine con più di 8 parametri) |
 | A W S E D F T G Y H U J K … | note (Poly) o fette (Slice) |
 | Z / X | ottava o banco giù / su |
 

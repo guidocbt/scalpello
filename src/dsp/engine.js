@@ -15,7 +15,11 @@ export class Engine {
   constructor(numTracks, maxTapeSeconds = 60) {
     this.numTracks = numTracks;
     this.tracks = [];
-    for (let t = 0; t < numTracks; t++) this.tracks.push(new Track(maxTapeSeconds));
+    for (let t = 0; t < numTracks; t++) {
+      const tr = new Track(maxTapeSeconds);
+      tr.grains.setSeed(0x9e3779b9 + t * 7919); // ogni traccia ha la sua sequenza casuale
+      this.tracks.push(tr);
+    }
     this.limiter = new Limiter();
     this.sMaster = new Smoother(1);
     this.bpm = 120;

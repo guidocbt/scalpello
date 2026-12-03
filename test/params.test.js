@@ -57,3 +57,18 @@ describe('registro parametri', () => {
     ]);
   });
 });
+
+describe('banchi e pulsanti di pagina', () => {
+  it('GRANI ha due banchi: A con 8 encoder, B con REVERSE e FORMA', async () => {
+    const { trackParamsForPage, pageBanks, pageButtons } = await import('../src/params.js');
+    expect(pageBanks('grani')).toBe(2);
+    expect(pageBanks('filtro')).toBe(1);
+    const a = trackParamsForPage(2, 'grani', 0, 0);
+    expect(a.every((p) => p && p.track === 2)).toBe(true);
+    const b = trackParamsForPage(2, 'grani', 0, 1);
+    expect(b[0].key).toBe('grains.reverse');
+    expect(b[1].key).toBe('grains.shape');
+    expect(b.slice(2).every((p) => p === null)).toBe(true);
+    expect(pageButtons(1, 'grani').map((p) => p.key)).toEqual(['grains.on', 'grains.freeze']);
+  });
+});

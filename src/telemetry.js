@@ -23,7 +23,14 @@ export const TELE = Object.freeze({
   T_NUM_SLICES: 11,
   T_LAST_SLICE: 12,
   T_VOICE_0: 13, // 8 campi: posizione di ogni voce, −1 se spenta
-  TRACK_STRIDE: 24,
+  T_GRAIN_COUNT: 21,
+  T_GRAIN_FROZEN: 22,
+  T_GRAIN_DELAY_0: 24, // 64 campi: distanza dalla testina (0..1), −1 se spento
+  T_GRAIN_PITCH_0: 88, // 64 campi: semitoni
+  T_GRAIN_PHASE_0: 152, // 64 campi: avanzamento del grano 0..1
+  T_GRAIN_BIN_DELAY_0: 216, // 128 campi: posizione dei bin della panoramica
+  T_GRAIN_PEAK_0: 344, // 128 campi: picco dei bin
+  TRACK_STRIDE: 472,
 });
 
 export const TELE_SIZE = TELE.TRACK_BASE + NUM_TRACKS * TELE.TRACK_STRIDE;

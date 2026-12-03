@@ -69,6 +69,22 @@ Scelte non definite dalle specifiche: si è presa l'opzione più semplice e port
 - **Drive**: `x + d·(tanh(g·x) − x)` con `g = 1 + 15·d`. A drive 0 è un bypass esatto. Senza oversampling: l'oversampling 2x è previsto nello stadio COLORE.
 - **Denormali**: gli stati vengono azzerati sotto 1e-15 una volta per blocco.
 
+## Grani
+- **Sorgente dei grani**: un **buffer circolare live di 8 s** per traccia, scritto con l'uscita della SORGENTE (anche a grani spenti, così riaccendendoli c'è già materiale). Funziona uguale con Nastro, Poly, Slice e ingresso dal vivo. Alternativa scartata: leggere direttamente il campione della traccia, che non funziona con Poly suonato né con il ricampionamento.
+- **FREEZE** ferma la scrittura: i grani continuano sul materiale congelato.
+- **POSIZIONE e SPRAY** sono frazioni degli 8 s (10 % = 0,8 s indietro), non del materiale già scritto: la manopola indica sempre lo stesso tempo. Nei primi 8 s dopo l'avvio la distanza viene limitata a quanto è stato scritto.
+- **Sicurezza della testina**: alla nascita di ogni grano posizione e durata vengono vincolate perché per tutta la sua vita non raggiunga la testina di scrittura né il materiale che sta per essere sovrascritto (pitch alto, pitch basso, reverse). Se un grano non ci sta, viene accorciato o non nasce.
+- **Cambio di FREEZE con grani in corso**: cambia la velocità della testina, quindi i grani pianificati con l'altra velocità potrebbero violare il vincolo. Quelli a rischio chiudono con una dissolvenza di 5 ms invece di essere troncati. Durante questi 5 ms possono toccare la giunzione: è un compromesso accettato.
+- **Prestazioni**: 64 grani per traccia, array tipizzati paralleli, inviluppi da tabella (1025 punti × Hann/trapezio/percussivo) e interpolazione lineare in lettura. Misura in Node: 4 tracce × 64 grani attivi ≈ **10 % di un core**. Interpolazione Hermite scartata: costa ~2× e sui grani non si sente.
+- **Casualità**: xorshift32 con seme diverso per traccia. Il risultato è deterministico e identico in C++.
+- **Normalizzazione**: wet × 1/√sovrapposizione. La sovrapposizione è il massimo tra quella attesa (densità × durata) e il numero di grani attivi, aggiornato una volta per blocco e livellato in 50 ms. Il conteggio reale serve nelle transizioni: senza, accorciando DIMENSIONE con grani lunghi ancora in corso il livello saliva di ~10×. Effetto collaterale: blocchi di dimensione diversa danno risultati diversi di < 1 % (verificato nei test).
+- **Pan per grano**: casuale entro ±SPREAD, legge di potenza costante ×√2, quindi al centro il guadagno è 1.
+- **MIX** è un crossfade dry/wet, livellato in 20 ms. Con GRANI spento, a dissolvenza finita e nessun grano attivo, lo stadio è un bypass esatto.
+
+## Banchi di encoder
+- Le pagine con più di 8 parametri hanno **banchi** (A = slot 0–7, B = slot 8–15), scelti con i pulsanti nella riga della pagina o con il tasto B. GRANI: A = posizione…mix, B = reverse, forma.
+- I parametri on/off di una pagina (GRANI ON, FREEZE) sono **pulsanti** nella riga della pagina, non encoder: si suonano al volo.
+
 ## Master
 - **Limiter di sicurezza**: attacco istantaneo, rilascio di 120 ms, senza lookahead, clamp finale a −0,3 dBFS. Protegge dall'auto-oscillazione del filtro; non è pensato come limiter "musicale".
 

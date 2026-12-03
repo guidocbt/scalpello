@@ -12,6 +12,7 @@ import { MODULE } from './dsp/ids.js';
 import { ENGINE_PARAM } from './dsp/engine.js';
 import { TRACK_PARAM, SOURCE_MODE } from './dsp/track.js';
 import { SAMPLER_PARAM } from './dsp/sampler.js';
+import { GRAIN_PARAM } from './dsp/grains.js';
 import { TAPE_PARAM } from './dsp/tapeLooper.js';
 import { SVF_PARAM } from './dsp/svf.js';
 
@@ -22,7 +23,7 @@ export const UI_TRACKS = 4;
 
 export const PAGES = Object.freeze([
   { id: 'sorgente', name: 'Sorgente', enabled: true },
-  { id: 'grani', name: 'Grani', enabled: false, phase: 3 },
+  { id: 'grani', name: 'Grani', enabled: true, phase: 3 },
   { id: 'filtro', name: 'Filtro', enabled: true },
   { id: 'colore', name: 'Colore', enabled: false, phase: 4 },
   { id: 'spazio', name: 'Spazio', enabled: false, phase: 4 },
@@ -34,6 +35,7 @@ export const PAGES = Object.freeze([
 // smoothMs (0 = nessuno), step (opzionale, quantizzazione del valore), bipolar (anello
 // disegnato dal centro), module, mp (id del parametro nel modulo), page, slot (0..7),
 // mode (solo pagina SORGENTE: modalità della sorgente in cui il parametro è visibile).
+// Gli slot 8..15 formano il banco B della pagina (encoder 1–8 dopo il cambio banco).
 const GLOBAL_DEFS = [
   { key: 'bpm', name: 'Tempo', short: 'BPM', unit: 'bpm', min: 40, max: 240, def: 120, curve: 'lin', smoothMs: 0, step: 0.1, module: MODULE.GLOBAL, mp: ENGINE_PARAM.BPM },
   { key: 'master.level', name: 'Volume master', short: 'MASTER', unit: 'dB', min: -60, max: 6, def: 0, curve: 'lin', smoothMs: 20, module: MODULE.GLOBAL, mp: ENGINE_PARAM.MASTER_LEVEL },
@@ -50,6 +52,22 @@ const TRACK_DEFS = [
   { key: 'tape.inGain', name: 'Guadagno ingresso', short: 'INGRESSO', unit: 'dB', min: -24, max: 24, def: 0, curve: 'lin', smoothMs: 20, bipolar: true, module: MODULE.TAPE, mp: TAPE_PARAM.INPUT_GAIN, mode: SOURCE_MODE.TAPE, page: 'sorgente', slot: 6 },
   { key: 'tape.monitor', name: 'Monitor ingresso', short: 'MONITOR', unit: '%', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 20, module: MODULE.TAPE, mp: TAPE_PARAM.MONITOR, mode: SOURCE_MODE.TAPE, page: 'sorgente', slot: 7 },
   { key: 'tape.quantize', name: 'Quantizza alla battuta', short: 'QUANT', unit: 'switch', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.TAPE, mp: TAPE_PARAM.QUANTIZE },
+
+  // GRANI — banco A
+  { key: 'grains.position', name: 'Posizione', short: 'POSIZ', unit: '%', min: 0, max: 1, def: 0.1, curve: 'lin', smoothMs: 0, module: MODULE.GRAINS, mp: GRAIN_PARAM.POSITION, page: 'grani', slot: 0 },
+  { key: 'grains.size', name: 'Dimensione grano', short: 'DIMENS', unit: 'ms', min: 5, max: 1000, def: 120, curve: 'exp', smoothMs: 0, module: MODULE.GRAINS, mp: GRAIN_PARAM.SIZE, page: 'grani', slot: 1 },
+  { key: 'grains.density', name: 'Densità', short: 'DENSITÀ', unit: 'Hz', min: 1, max: 200, def: 20, curve: 'exp', smoothMs: 0, module: MODULE.GRAINS, mp: GRAIN_PARAM.DENSITY, page: 'grani', slot: 2 },
+  { key: 'grains.spray', name: 'Spray di posizione', short: 'SPRAY', unit: '%', min: 0, max: 1, def: 0.05, curve: 'lin', smoothMs: 0, module: MODULE.GRAINS, mp: GRAIN_PARAM.SPRAY, page: 'grani', slot: 3 },
+  { key: 'grains.pitch', name: 'Pitch', short: 'PITCH', unit: 'st', min: -24, max: 24, def: 0, curve: 'lin', smoothMs: 0, bipolar: true, module: MODULE.GRAINS, mp: GRAIN_PARAM.PITCH, page: 'grani', slot: 4 },
+  { key: 'grains.pitchRand', name: 'Pitch casuale', short: 'PITCH RND', unit: 'st', min: 0, max: 24, def: 0, curve: 'lin', smoothMs: 0, module: MODULE.GRAINS, mp: GRAIN_PARAM.PITCH_RAND, page: 'grani', slot: 5 },
+  { key: 'grains.spread', name: 'Spread stereo', short: 'SPREAD', unit: '%', min: 0, max: 1, def: 0.5, curve: 'lin', smoothMs: 0, module: MODULE.GRAINS, mp: GRAIN_PARAM.SPREAD, page: 'grani', slot: 6 },
+  { key: 'grains.mix', name: 'Mix grani', short: 'MIX', unit: '%', min: 0, max: 1, def: 0.5, curve: 'lin', smoothMs: 20, module: MODULE.GRAINS, mp: GRAIN_PARAM.MIX, page: 'grani', slot: 7 },
+  // GRANI — banco B
+  { key: 'grains.reverse', name: 'Probabilità reverse', short: 'REVERSE', unit: '%', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, module: MODULE.GRAINS, mp: GRAIN_PARAM.REVERSE, page: 'grani', slot: 8 },
+  { key: 'grains.shape', name: 'Inviluppo del grano', short: 'FORMA', unit: 'shape', min: 0, max: 2, def: 0, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.GRAINS, mp: GRAIN_PARAM.SHAPE, page: 'grani', slot: 9 },
+  // GRANI — pulsanti
+  { key: 'grains.on', name: 'Grani attivi', short: 'ON', unit: 'switch', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.GRAINS, mp: GRAIN_PARAM.ON, button: 'grani' },
+  { key: 'grains.freeze', name: 'Freeze', short: 'FREEZE', unit: 'switch', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.GRAINS, mp: GRAIN_PARAM.FREEZE, button: 'grani' },
 
   // FILTRO
   { key: 'filter.cutoff', name: 'Cutoff', short: 'CUTOFF', unit: 'Hz', min: 20, max: 20000, def: 20000, curve: 'exp', smoothMs: 15, module: MODULE.FILTER, mp: SVF_PARAM.CUTOFF, page: 'filtro', slot: 0 },
@@ -128,7 +146,7 @@ export function trackParamIndex(track, key) {
  * Gli 8 parametri mostrati dagli encoder per una pagina. La pagina SORGENTE dipende dalla
  * modalità della sorgente; la pagina MIX mostra volume (1–4) e pan (5–8) di tutte le tracce.
  */
-export function trackParamsForPage(track, page, mode = 0) {
+export function trackParamsForPage(track, page, mode = 0, bank = 0) {
   const out = new Array(8).fill(null);
   if (page === 'mix') {
     for (let t = 0; t < NUM_TRACKS && t < 4; t++) {
@@ -141,9 +159,22 @@ export function trackParamsForPage(track, page, mode = 0) {
   for (const p of PARAMS) {
     if (p.track !== track || p.page !== page || p.slot === undefined) continue;
     if (p.mode !== undefined && p.mode !== mode) continue;
-    out[p.slot] = p;
+    const k = p.slot - bank * 8;
+    if (k >= 0 && k < 8) out[k] = p;
   }
   return out;
+}
+
+/** Numero di banchi da 8 encoder di una pagina (per la traccia 1, uguale per tutte). */
+export function pageBanks(page) {
+  let maxSlot = 0;
+  for (const p of PARAMS) if (p.track === 0 && p.page === page && p.slot > maxSlot) maxSlot = p.slot;
+  return Math.floor(maxSlot / 8) + 1;
+}
+
+/** Parametri mostrati come pulsanti nella riga della pagina. */
+export function pageButtons(track, page) {
+  return PARAMS.filter((p) => p.track === track && p.button === page);
 }
 
 export function clampParam(p, v) {
