@@ -1,0 +1,132 @@
+/* SCALPELLO — tema scuro "pietra e rame", alto contrasto per uso dal vivo. */
+:root {
+  --bg: #0d0e0c;
+  --panel: #161814;
+  --panel-2: #1d201b;
+  --line: #2b2e27;
+  --text: #ece6d6;
+  --dim: #8a8577;
+  --accent: #e8783a; /* rame */
+  --accent-2: #f6a46b;
+  --mod: #5fd0c0; /* riservato alla modulazione (fase 5) */
+  --rec: #ff3b2f;
+  --ok: #8fbf5a;
+  --radius: 10px;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); }
+body {
+  -webkit-user-select: none; user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+button { font: inherit; color: inherit; }
+
+#app {
+  display: grid;
+  grid-template-rows: auto minmax(140px, 1fr) auto auto auto;
+  gap: 10px;
+  height: 100dvh;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+/* Barra superiore */
+.top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.brand { font-weight: 800; letter-spacing: 0.22em; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.brand-mark {
+  width: 14px; height: 14px; background: var(--accent);
+  clip-path: polygon(0 100%, 35% 0, 100% 0, 65% 100%); /* lama inclinata */
+}
+.tracks { display: flex; gap: 6px; }
+.tracks button, .pages button {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  min-width: 40px; height: 36px; padding: 0 12px; font-weight: 700; cursor: pointer;
+}
+.tracks button.active, .pages button.active { background: var(--text); color: var(--bg); border-color: var(--text); }
+.tracks button:disabled, .pages button:disabled { opacity: 0.35; cursor: not-allowed; }
+.status { margin-left: auto; display: flex; gap: 12px; align-items: center; font-family: var(--mono); font-size: 12px; color: var(--dim); }
+.bpm input {
+  width: 68px; background: var(--panel); color: var(--text); border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 6px; font-family: var(--mono); font-size: 13px;
+}
+.cpu.warn { color: var(--rec); }
+
+/* Display */
+.screen { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; min-height: 140px; }
+.display { width: 100%; height: 100%; display: block; }
+
+/* Trasporto */
+.transport { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.transport button {
+  height: 48px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel);
+  font-weight: 800; letter-spacing: 0.08em; cursor: pointer; touch-action: manipulation;
+}
+.transport button:active { transform: translateY(1px); }
+.transport .t-rec.on { background: var(--rec); border-color: var(--rec); color: #fff; }
+.transport .t-play.on { background: var(--text); color: var(--bg); }
+.transport .toggle.on { border-color: var(--accent); color: var(--accent-2); box-shadow: inset 0 0 0 1px var(--accent); }
+
+/* Pagine */
+.pages { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.pages button { flex: 1 0 auto; text-transform: uppercase; font-size: 12px; letter-spacing: 0.08em; }
+
+/* Encoder */
+.encoders { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
+.enc {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 8px 6px 10px; display: flex; flex-direction: column; align-items: center;
+  touch-action: none; cursor: ns-resize; outline: none; min-width: 0;
+}
+.enc:focus-visible { border-color: var(--accent); }
+.enc.active { background: var(--panel-2); border-color: var(--accent); }
+.enc.empty { opacity: 0.3; cursor: default; }
+.enc.switch { cursor: pointer; }
+.enc svg { width: 100%; max-width: 92px; aspect-ratio: 1; }
+.enc-track { fill: none; stroke: var(--line); stroke-width: 7; stroke-linecap: round; }
+.enc-mod { fill: none; stroke: var(--mod); stroke-width: 3; stroke-linecap: round; }
+.enc-arc { fill: none; stroke: var(--accent); stroke-width: 7; stroke-linecap: round; }
+.enc-ptr { stroke: var(--text); stroke-width: 4; stroke-linecap: round; }
+.enc.switch.on .enc-arc { stroke: var(--accent-2); }
+.enc-name { font-size: 11px; font-weight: 800; letter-spacing: 0.1em; margin-top: 2px; color: var(--dim); white-space: nowrap; }
+.enc-value { font-family: var(--mono); font-size: 14px; font-weight: 600; margin-top: 2px; white-space: nowrap; }
+.enc-unit { font-size: 11px; color: var(--dim); margin-left: 3px; }
+
+/* Overlay */
+.overlay {
+  position: fixed; inset: 0; background: rgba(13, 14, 12, 0.94);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; z-index: 10; padding: 24px;
+}
+.overlay.hidden, .toast.hidden { display: none; }
+.start-btn, .resume-btn {
+  background: var(--accent); color: #140b05; border: 0; border-radius: 14px;
+  padding: 22px 30px; font-size: 18px; font-weight: 900; letter-spacing: 0.1em; cursor: pointer;
+}
+.hint { color: var(--dim); font-size: 13px; text-align: center; max-width: 520px; line-height: 1.5; }
+.toast {
+  position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px;
+  font-size: 13px; z-index: 20; max-width: 92vw;
+}
+
+/* iPad verticale e tablet piccoli */
+@media (max-width: 820px) {
+  .encoders { grid-template-columns: repeat(4, 1fr); }
+}
+
+/* Smartphone verticale */
+@media (max-width: 520px) {
+  #app { gap: 8px; grid-template-rows: auto minmax(110px, 1fr) auto auto auto; }
+  .status { margin-left: 0; width: 100%; justify-content: space-between; }
+  .transport { grid-template-columns: repeat(3, 1fr); }
+  .transport button { height: 44px; }
+  .encoders { gap: 6px; }
+  .enc { padding: 6px 2px 8px; }
+  .enc-value { font-size: 12px; }
+  .enc-name { font-size: 10px; }
+}

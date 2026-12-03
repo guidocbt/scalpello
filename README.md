@@ -1,3 +1,51 @@
 # SCALPELLO
 
-Sampler "scultoreo" sperimentale a 4 tracce stereo. Prototipo web (Web Audio + AudioWorklet), motore DSP scritto per essere portato in C++.
+Sampler "scultoreo" sperimentale a 4 tracce stereo. Prototipo web (Web Audio + AudioWorklet); il motore DSP è scritto per essere portato in C++ (WebAssembly, iOS, Android).
+
+## Avvio
+
+```bash
+npm ci
+npm run dev      # http://localhost:5173 (con COOP/COEP → SharedArrayBuffer)
+npm test         # test unitari del DSP (Vitest)
+npm run build    # produzione in dist/
+```
+
+Microfono, AudioWorklet e service worker richiedono HTTPS, oppure `localhost`. Per provare su iPhone usa l'anteprima pubblicata (Cloudflare Pages), non l'IP del Mac.
+
+## Struttura
+
+```
+src/dsp/        moduli DSP puri (portabili in C++)
+src/worklet/    unico AudioWorkletProcessor che ospita il motore
+src/params.js   registro centrale dei parametri
+src/telemetry.js layout della telemetria worklet → UI
+src/ui/         encoder, display, layout
+test/           test Vitest dei moduli DSP
+```
+
+Le scelte di progetto sono in [DECISIONS.md](DECISIONS.md).
+
+## Stato
+
+- [x] Fase 1 — scheletro: worklet, registro parametri, traccia 1 con Nastro + Filtro, 8 encoder
+- [ ] Fase 2 — 4 tracce, mixer, Poly, Slice, file
+- [ ] Fase 3 — Grani
+- [ ] Fase 4 — Colore, Spazio
+- [ ] Fase 5 — Modulatori
+- [ ] Fase 6 — MIDI, clock, MIDI learn
+- [ ] Fase 7 — Progetti, export WAV, PWA
+
+## Scorciatoie
+
+| Tasto | Azione |
+|---|---|
+| 1–4 | traccia |
+| Shift+1–7, `[` `]` | pagina |
+| Spazio | play / stop |
+| R | rec → play → overdub → play |
+| Q | quantizza alla battuta |
+| I | ingresso on/off |
+| Backspace | cancella il nastro |
+
+Encoder: trascina in verticale. Shift o due dita per la regolazione fine, doppio tap per il valore di default.

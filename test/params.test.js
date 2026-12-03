@@ -1,0 +1,51 @@
+import { describe, it, expect } from 'vitest';
+import {
+  PARAMS, PARAM_COUNT, paramIndex, toNormalized, fromNormalized, clampParam, trackParamsForPage,
+} from '../src/params.js';
+
+describe('registro parametri', () => {
+  it('id unici, indici consecutivi, default nel range', () => {
+    const ids = new Set();
+    PARAMS.forEach((p, i) => {
+      expect(p.index).toBe(i);
+      expect(ids.has(p.id)).toBe(false);
+      ids.add(p.id);
+      expect(p.def).toBeGreaterThanOrEqual(p.min);
+      expect(p.def).toBeLessThanOrEqual(p.max);
+      expect(['lin', 'exp']).toContain(p.curve);
+      if (p.curve === 'exp') expect(p.min).toBeGreaterThan(0);
+      expect(p.smoothMs).toBeGreaterThanOrEqual(0);
+    });
+    expect(PARAMS.length).toBe(PARAM_COUNT);
+  });
+
+  it('normalizzazione andata e ritorno', () => {
+    for (const p of PARAMS) {
+      for (const n of [0, 0.25, 0.5, 0.75, 1]) {
+        const v = fromNormalized(p, n);
+        expect(v).toBeGreaterThanOrEqual(p.min);
+        expect(v).toBeLessThanOrEqual(p.max);
+        if (!p.step) expect(toNormalized(p, v)).toBeCloseTo(n, 5);
+      }
+    }
+  });
+
+  it('curva esponenziale del cutoff: metà corsa ≈ 632 Hz', () => {
+    const p = PARAMS[paramIndex('t1.filter.cutoff')];
+    expect(fromNormalized(p, 0.5)).toBeCloseTo(Math.sqrt(20 * 20000), 0);
+  });
+
+  it('clamp gestisce NaN e step', () => {
+    const p = PARAMS[paramIndex('t1.tape.reverse')];
+    expect(clampParam(p, NaN)).toBe(0);
+    expect(clampParam(p, 0.7)).toBe(1);
+  });
+
+  it('ogni pagina abilitata ha slot unici', () => {
+    for (const page of ['sorgente', 'filtro']) {
+      const slots = trackParamsForPage(0, page);
+      const used = PARAMS.filter((p) => p.track === 0 && p.page === page);
+      expect(slots.filter(Boolean).length).toBe(used.length);
+    }
+  });
+});

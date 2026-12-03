@@ -1,0 +1,162 @@
+// Unico AudioWorkletProcessor: ospita l'intero motore e fa da ponte con la UI.
+// Parametri: da SharedArrayBuffer (polling a ogni blocco) oppure da messaggi raggruppati.
+import { Engine } from '../dsp/engine.js';
+import {
+  NUM_TRACKS, PARAMS, PARAM_COUNT, ROUTE_TRACK, ROUTE_MODULE, ROUTE_ID,
+} from '../params.js';
+import { TELE, TELE_SIZE, trackTele } from '../telemetry.js';
+import { PEAK_BIN_SHIFT } from '../dsp/tapeLooper.js';
+
+const MAX_BLOCK = 128;
+const METER_DECAY_PER_SEC = 0.05; // il picco scende al 5% in un secondo
+const CPU_WINDOW_SEC = 1; // finestra lunga: con Date.now() (1 ms) la media diventa affidabile
+
+// performance.now() non è garantito nell'AudioWorkletGlobalScope. Date.now() ha risoluzione
+// di 1 ms ma, mediato su molti blocchi, dà una stima non distorta del tempo di calcolo.
+const now = (typeof performance !== 'undefined' && typeof performance.now === 'function')
+  ? () => performance.now()
+  : () => Date.now();
+
+class ScalpelloProcessor extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    const opts = (options && options.processorOptions) || {};
+    this.engine = new Engine(NUM_TRACKS, 60);
+    for (const p of PARAMS) this.engine.setSmoothingMs(p.track, p.module, p.mp, p.smoothMs);
+    this.engine.prepare(sampleRate, MAX_BLOCK);
+
+    this.values = opts.paramSab ? new Float32Array(opts.paramSab) : null;
+    this.lastValues = new Float64Array(PARAM_COUNT).fill(NaN);
+    this.tele = opts.teleSab ? new Float32Array(opts.teleSab) : new Float32Array(TELE_SIZE);
+    this.sharedTele = !!opts.teleSab;
+    this.tele[TELE.SAMPLE_RATE] = sampleRate;
+
+    // Valori iniziali: i default del registro (sovrascritti subito dalla UI).
+    for (const p of PARAMS) this.applyParam(p.index, p.def);
+
+    this.silence = new Float32Array(MAX_BLOCK);
+    this.scratch = new Float32Array(MAX_BLOCK);
+    this.meterDecay = Math.pow(METER_DECAY_PER_SEC, MAX_BLOCK / sampleRate);
+    this.busyMs = 0;
+    this.cpuBlocks = 0;
+    this.cpuWindowBlocks = Math.max(1, Math.round((CPU_WINDOW_SEC * sampleRate) / MAX_BLOCK));
+    this.teleEvery = Math.max(1, Math.round(sampleRate / MAX_BLOCK / 30)); // ~30 Hz
+    this.teleCounter = 0;
+
+    this.port.onmessage = (e) => this.onMessage(e.data);
+  }
+
+  applyParam(index, value) {
+    if (index < 0 || index >= PARAM_COUNT) return;
+    this.lastValues[index] = value;
+    this.engine.setParam(ROUTE_TRACK[index], ROUTE_MODULE[index], ROUTE_ID[index], value);
+  }
+
+  onMessage(msg) {
+    switch (msg.type) {
+      case 'params': {
+        // Float32Array piatto: [indice, valore, indice, valore, ...]
+        const d = msg.data;
+        for (let i = 0; i + 1 < d.length; i += 2) this.applyParam(d[i] | 0, d[i + 1]);
+        break;
+      }
+      case 'cmd':
+        this.engine.command(msg.track, msg.cmd);
+        break;
+      case 'getPeaks': {
+        const tr = this.engine.tracks[msg.track];
+        if (!tr) break;
+        const tape = tr.tape;
+        const bins = (tape.recLen >> PEAK_BIN_SHIFT) + 1;
+        this.port.postMessage({
+          type: 'peaks', track: msg.track, recLen: tape.recLen,
+          version: tape.peaksVersion, peaks: tape.peaks.slice(0, bins),
+        });
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  pollSharedParams() {
+    const v = this.values;
+    const last = this.lastValues;
+    for (let i = 0; i < PARAM_COUNT; i++) {
+      const x = v[i];
+      if (x !== last[i]) this.applyParam(i, x);
+    }
+  }
+
+  decay(idx, v) {
+    const old = this.tele[idx] * this.meterDecay;
+    this.tele[idx] = v > old ? v : old;
+  }
+
+  writeTelemetry() {
+    const e = this.engine;
+    const tele = this.tele;
+    this.decay(TELE.MASTER_L, e.masterPeakL);
+    this.decay(TELE.MASTER_R, e.masterPeakR);
+    tele[TELE.LIMITER_GAIN] = e.limiter.minGain;
+    for (let t = 0; t < e.numTracks; t++) {
+      const tr = e.tracks[t];
+      const tape = tr.tape;
+      this.decay(trackTele(t, TELE.T_PEAK_L), tr.peakL);
+      this.decay(trackTele(t, TELE.T_PEAK_R), tr.peakR);
+      tele[trackTele(t, TELE.T_STATE)] = tape.state;
+      tele[trackTele(t, TELE.T_REC_LEN)] = tape.recLen;
+      tele[trackTele(t, TELE.T_PLAYHEAD)] = tape.playhead();
+      tele[trackTele(t, TELE.T_LOOP_START)] = tape.loopStart;
+      tele[trackTele(t, TELE.T_LOOP_LEN)] = tape.loopLen;
+      tele[trackTele(t, TELE.T_XFADE)] = tape.xfade;
+      tele[trackTele(t, TELE.T_PEAKS_VERSION)] = tape.peaksVersion % 1048576;
+    }
+  }
+
+  process(inputs, outputs) {
+    const t0 = now();
+    if (this.values) this.pollSharedParams();
+
+    const out = outputs[0];
+    const outL = out[0];
+    const outR = out[1] || this.scratch;
+    const inp = inputs[0];
+    const n = outL.length;
+    let inL = inp && inp[0] ? inp[0] : this.silence;
+    let inR = inp && inp[1] ? inp[1] : inL;
+
+    if (n <= MAX_BLOCK) {
+      if (inL.length < n) inL = this.silence;
+      if (inR.length < n) inR = inL;
+      this.engine.process(inL, inR, outL, outR, n);
+    } else {
+      // Quanti di rendering più grandi (renderSizeHint futuro): elabora a pezzi.
+      for (let off = 0; off < n; off += MAX_BLOCK) {
+        const m = Math.min(MAX_BLOCK, n - off);
+        this.engine.process(
+          inL.subarray(off, off + m), inR.subarray(off, off + m),
+          outL.subarray(off, off + m), outR.subarray(off, off + m), m,
+        );
+      }
+    }
+
+    this.writeTelemetry();
+
+    this.busyMs += now() - t0;
+    if (++this.cpuBlocks >= this.cpuWindowBlocks) {
+      const blockMs = (this.cpuBlocks * n * 1000) / sampleRate;
+      this.tele[TELE.CPU] = this.busyMs / blockMs;
+      this.busyMs = 0;
+      this.cpuBlocks = 0;
+    }
+
+    if (!this.sharedTele && ++this.teleCounter >= this.teleEvery) {
+      this.teleCounter = 0;
+      this.port.postMessage({ type: 'tele', data: this.tele });
+    }
+    return true;
+  }
+}
+
+registerProcessor('scalpello-engine', ScalpelloProcessor);
