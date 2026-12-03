@@ -10,12 +10,13 @@
 
 import { MODULE } from './dsp/ids.js';
 import { ENGINE_PARAM } from './dsp/engine.js';
-import { TRACK_PARAM } from './dsp/track.js';
+import { TRACK_PARAM, SOURCE_MODE } from './dsp/track.js';
+import { SAMPLER_PARAM } from './dsp/sampler.js';
 import { TAPE_PARAM } from './dsp/tapeLooper.js';
 import { SVF_PARAM } from './dsp/svf.js';
 
-/** Tracce attive nel motore. Fase 1: una. Diventano 4 nella fase 2. */
-export const NUM_TRACKS = 1;
+/** Tracce attive nel motore. */
+export const NUM_TRACKS = 4;
 /** Tracce mostrate nel selettore della UI. */
 export const UI_TRACKS = 4;
 
@@ -26,12 +27,13 @@ export const PAGES = Object.freeze([
   { id: 'colore', name: 'Colore', enabled: false },
   { id: 'spazio', name: 'Spazio', enabled: false },
   { id: 'mod', name: 'Mod', enabled: false },
-  { id: 'mix', name: 'Mix', enabled: false },
+  { id: 'mix', name: 'Mix', enabled: true },
 ]);
 
 // Campi: key, name, short (etichetta encoder), unit, min, max, def, curve ('lin'|'exp'),
 // smoothMs (0 = nessuno), step (opzionale, quantizzazione del valore), bipolar (anello
-// disegnato dal centro), module, mp (id del parametro nel modulo), page, slot (0..7).
+// disegnato dal centro), module, mp (id del parametro nel modulo), page, slot (0..7),
+// mode (solo pagina SORGENTE: modalità della sorgente in cui il parametro è visibile).
 const GLOBAL_DEFS = [
   { key: 'bpm', name: 'Tempo', short: 'BPM', unit: 'bpm', min: 40, max: 240, def: 120, curve: 'lin', smoothMs: 0, step: 0.1, module: MODULE.GLOBAL, mp: ENGINE_PARAM.BPM },
   { key: 'master.level', name: 'Volume master', short: 'MASTER', unit: 'dB', min: -60, max: 6, def: 0, curve: 'lin', smoothMs: 20, module: MODULE.GLOBAL, mp: ENGINE_PARAM.MASTER_LEVEL },
@@ -39,14 +41,14 @@ const GLOBAL_DEFS = [
 
 const TRACK_DEFS = [
   // SORGENTE / Nastro
-  { key: 'tape.speed', name: 'Varispeed', short: 'VELOC', unit: 'oct', min: -2, max: 2, def: 0, curve: 'lin', smoothMs: 30, bipolar: true, module: MODULE.TAPE, mp: TAPE_PARAM.SPEED, page: 'sorgente', slot: 0 },
-  { key: 'tape.reverse', name: 'Reverse', short: 'REVERSE', unit: 'switch', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.TAPE, mp: TAPE_PARAM.REVERSE, page: 'sorgente', slot: 1 },
-  { key: 'tape.start', name: 'Inizio loop', short: 'INIZIO', unit: '%', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, module: MODULE.TAPE, mp: TAPE_PARAM.START, page: 'sorgente', slot: 2 },
-  { key: 'tape.length', name: 'Lunghezza loop', short: 'LUNGH', unit: '%', min: 0, max: 1, def: 1, curve: 'lin', smoothMs: 0, module: MODULE.TAPE, mp: TAPE_PARAM.LENGTH, page: 'sorgente', slot: 3 },
-  { key: 'tape.xfade', name: 'Crossfade loop', short: 'XFADE', unit: 'ms', min: 1, max: 250, def: 10, curve: 'exp', smoothMs: 0, module: MODULE.TAPE, mp: TAPE_PARAM.XFADE, page: 'sorgente', slot: 4 },
-  { key: 'tape.feedback', name: 'Feedback overdub', short: 'FEEDBK', unit: '%', min: 0, max: 1, def: 0.9, curve: 'lin', smoothMs: 20, module: MODULE.TAPE, mp: TAPE_PARAM.FEEDBACK, page: 'sorgente', slot: 5 },
-  { key: 'tape.inGain', name: 'Guadagno ingresso', short: 'INGRESSO', unit: 'dB', min: -24, max: 24, def: 0, curve: 'lin', smoothMs: 20, bipolar: true, module: MODULE.TAPE, mp: TAPE_PARAM.INPUT_GAIN, page: 'sorgente', slot: 6 },
-  { key: 'tape.monitor', name: 'Monitor ingresso', short: 'MONITOR', unit: '%', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 20, module: MODULE.TAPE, mp: TAPE_PARAM.MONITOR, page: 'sorgente', slot: 7 },
+  { key: 'tape.speed', name: 'Varispeed', short: 'VELOC', unit: 'oct', min: -2, max: 2, def: 0, curve: 'lin', smoothMs: 30, bipolar: true, module: MODULE.TAPE, mp: TAPE_PARAM.SPEED, mode: SOURCE_MODE.TAPE, page: 'sorgente', slot: 0 },
+  { key: 'tape.reverse', name: 'Reverse', short: 'REVERSE', unit: 'switch', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.TAPE, mp: TAPE_PARAM.REVERSE, mode: SOURCE_MODE.TAPE, page: 'sorgente', slot: 1 },
+  { key: 'tape.start', name: 'Inizio loop', short: 'INIZIO', unit: '%', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, module: MODULE.TAPE, mp: TAPE_PARAM.START, mode: SOURCE_MODE.TAPE, page: 'sorgente', slot: 2 },
+  { key: 'tape.length', name: 'Lunghezza loop', short: 'LUNGH', unit: '%', min: 0, max: 1, def: 1, curve: 'lin', smoothMs: 0, module: MODULE.TAPE, mp: TAPE_PARAM.LENGTH, mode: SOURCE_MODE.TAPE, page: 'sorgente', slot: 3 },
+  { key: 'tape.xfade', name: 'Crossfade loop', short: 'XFADE', unit: 'ms', min: 1, max: 250, def: 10, curve: 'exp', smoothMs: 0, module: MODULE.TAPE, mp: TAPE_PARAM.XFADE, mode: SOURCE_MODE.TAPE, page: 'sorgente', slot: 4 },
+  { key: 'tape.feedback', name: 'Feedback overdub', short: 'FEEDBK', unit: '%', min: 0, max: 1, def: 0.9, curve: 'lin', smoothMs: 20, module: MODULE.TAPE, mp: TAPE_PARAM.FEEDBACK, mode: SOURCE_MODE.TAPE, page: 'sorgente', slot: 5 },
+  { key: 'tape.inGain', name: 'Guadagno ingresso', short: 'INGRESSO', unit: 'dB', min: -24, max: 24, def: 0, curve: 'lin', smoothMs: 20, bipolar: true, module: MODULE.TAPE, mp: TAPE_PARAM.INPUT_GAIN, mode: SOURCE_MODE.TAPE, page: 'sorgente', slot: 6 },
+  { key: 'tape.monitor', name: 'Monitor ingresso', short: 'MONITOR', unit: '%', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 20, module: MODULE.TAPE, mp: TAPE_PARAM.MONITOR, mode: SOURCE_MODE.TAPE, page: 'sorgente', slot: 7 },
   { key: 'tape.quantize', name: 'Quantizza alla battuta', short: 'QUANT', unit: 'switch', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.TAPE, mp: TAPE_PARAM.QUANTIZE },
 
   // FILTRO
@@ -55,8 +57,35 @@ const TRACK_DEFS = [
   { key: 'filter.morph', name: 'Modo filtro', short: 'MODO', unit: 'mode', min: 0, max: 3, def: 0, curve: 'lin', smoothMs: 15, module: MODULE.FILTER, mp: SVF_PARAM.MORPH, page: 'filtro', slot: 2 },
   { key: 'filter.drive', name: 'Drive', short: 'DRIVE', unit: '%', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 15, module: MODULE.FILTER, mp: SVF_PARAM.DRIVE, page: 'filtro', slot: 3 },
 
-  // Livello di traccia: temporaneamente sulla pagina FILTRO finché non arriva MIX (fase 2).
-  { key: 'track.level', name: 'Volume traccia', short: 'LIVELLO', unit: 'dB', min: -60, max: 6, def: 0, curve: 'lin', smoothMs: 20, module: MODULE.TRACK, mp: TRACK_PARAM.LEVEL, page: 'filtro', slot: 7 },
+  // SORGENTE / Poly
+  { key: 'poly.start', name: 'Inizio campione', short: 'INIZIO', unit: '%', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, module: MODULE.SAMPLER, mp: SAMPLER_PARAM.POLY_START, mode: SOURCE_MODE.POLY, page: 'sorgente', slot: 0 },
+  { key: 'poly.end', name: 'Fine campione', short: 'FINE', unit: '%', min: 0, max: 1, def: 1, curve: 'lin', smoothMs: 0, module: MODULE.SAMPLER, mp: SAMPLER_PARAM.POLY_END, mode: SOURCE_MODE.POLY, page: 'sorgente', slot: 1 },
+  { key: 'poly.tune', name: 'Intonazione', short: 'TUNE', unit: 'st', min: -24, max: 24, def: 0, curve: 'lin', smoothMs: 20, bipolar: true, module: MODULE.SAMPLER, mp: SAMPLER_PARAM.POLY_TUNE, mode: SOURCE_MODE.POLY, page: 'sorgente', slot: 2 },
+  { key: 'poly.glide', name: 'Glide', short: 'GLIDE', unit: 'ms', min: 1, max: 2000, def: 1, curve: 'exp', smoothMs: 0, module: MODULE.SAMPLER, mp: SAMPLER_PARAM.POLY_GLIDE, mode: SOURCE_MODE.POLY, page: 'sorgente', slot: 3 },
+  { key: 'poly.attack', name: 'Attacco', short: 'ATTACCO', unit: 'ms', min: 1, max: 5000, def: 5, curve: 'exp', smoothMs: 0, module: MODULE.SAMPLER, mp: SAMPLER_PARAM.POLY_ATTACK, mode: SOURCE_MODE.POLY, page: 'sorgente', slot: 4 },
+  { key: 'poly.decay', name: 'Decadimento', short: 'DECAD', unit: 'ms', min: 1, max: 5000, def: 300, curve: 'exp', smoothMs: 0, module: MODULE.SAMPLER, mp: SAMPLER_PARAM.POLY_DECAY, mode: SOURCE_MODE.POLY, page: 'sorgente', slot: 5 },
+  { key: 'poly.sustain', name: 'Sostegno', short: 'SOSTEGNO', unit: '%', min: 0, max: 1, def: 1, curve: 'lin', smoothMs: 0, module: MODULE.SAMPLER, mp: SAMPLER_PARAM.POLY_SUSTAIN, mode: SOURCE_MODE.POLY, page: 'sorgente', slot: 6 },
+  { key: 'poly.release', name: 'Rilascio', short: 'RILASCIO', unit: 'ms', min: 1, max: 10000, def: 300, curve: 'exp', smoothMs: 0, module: MODULE.SAMPLER, mp: SAMPLER_PARAM.POLY_RELEASE, mode: SOURCE_MODE.POLY, page: 'sorgente', slot: 7 },
+
+  // SORGENTE / Slice
+  { key: 'slice.count', name: 'Numero di fette', short: 'FETTE', unit: 'int', min: 4, max: 64, def: 16, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.SAMPLER, mp: SAMPLER_PARAM.SLICE_COUNT, mode: SOURCE_MODE.SLICE, page: 'sorgente', slot: 0 },
+  { key: 'slice.detect', name: 'Fette da transienti', short: 'TRANSIENTI', unit: 'switch', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.SAMPLER, mp: SAMPLER_PARAM.SLICE_DETECT, mode: SOURCE_MODE.SLICE, page: 'sorgente', slot: 1 },
+  { key: 'slice.sens', name: 'Sensibilità transienti', short: 'SENSIB', unit: '%', min: 0, max: 1, def: 0.5, curve: 'lin', smoothMs: 0, module: MODULE.SAMPLER, mp: SAMPLER_PARAM.SLICE_SENS, mode: SOURCE_MODE.SLICE, page: 'sorgente', slot: 2 },
+  { key: 'slice.tune', name: 'Intonazione', short: 'TUNE', unit: 'st', min: -24, max: 24, def: 0, curve: 'lin', smoothMs: 20, bipolar: true, module: MODULE.SAMPLER, mp: SAMPLER_PARAM.SLICE_TUNE, mode: SOURCE_MODE.SLICE, page: 'sorgente', slot: 3 },
+  { key: 'slice.attack', name: 'Attacco', short: 'ATTACCO', unit: 'ms', min: 1, max: 1000, def: 1, curve: 'exp', smoothMs: 0, module: MODULE.SAMPLER, mp: SAMPLER_PARAM.SLICE_ATTACK, mode: SOURCE_MODE.SLICE, page: 'sorgente', slot: 4 },
+  { key: 'slice.release', name: 'Rilascio', short: 'RILASCIO', unit: 'ms', min: 2, max: 2000, def: 10, curve: 'exp', smoothMs: 0, module: MODULE.SAMPLER, mp: SAMPLER_PARAM.SLICE_RELEASE, mode: SOURCE_MODE.SLICE, page: 'sorgente', slot: 5 },
+  { key: 'slice.oneshot', name: 'One-shot', short: 'ONE-SHOT', unit: 'switch', min: 0, max: 1, def: 1, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.SAMPLER, mp: SAMPLER_PARAM.SLICE_ONESHOT, mode: SOURCE_MODE.SLICE, page: 'sorgente', slot: 6 },
+  { key: 'slice.reverse', name: 'Fette al contrario', short: 'REVERSE', unit: 'switch', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.SAMPLER, mp: SAMPLER_PARAM.SLICE_REVERSE, mode: SOURCE_MODE.SLICE, page: 'sorgente', slot: 7 },
+
+  // Sorgente: selettori (pulsanti, non encoder)
+  { key: 'source.mode', name: 'Modalità sorgente', short: 'MODO', unit: 'srcmode', min: 0, max: 2, def: 0, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.TRACK, mp: TRACK_PARAM.MODE },
+  { key: 'source.input', name: 'Ingresso di registrazione', short: 'INGR', unit: 'srcinput', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.TRACK, mp: TRACK_PARAM.INPUT },
+
+  // MIX (la pagina mostra livello e pan di tutte e 4 le tracce; mute/solo sono pulsanti)
+  { key: 'track.level', name: 'Volume traccia', short: 'VOL', unit: 'dB', min: -60, max: 6, def: 0, curve: 'lin', smoothMs: 20, module: MODULE.TRACK, mp: TRACK_PARAM.LEVEL },
+  { key: 'track.pan', name: 'Pan traccia', short: 'PAN', unit: 'pan', min: -1, max: 1, def: 0, curve: 'lin', smoothMs: 20, bipolar: true, module: MODULE.TRACK, mp: TRACK_PARAM.PAN },
+  { key: 'track.mute', name: 'Mute', short: 'MUTE', unit: 'switch', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.TRACK, mp: TRACK_PARAM.MUTE },
+  { key: 'track.solo', name: 'Solo', short: 'SOLO', unit: 'switch', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.TRACK, mp: TRACK_PARAM.SOLO },
 ];
 
 export const GLOBAL_COUNT = GLOBAL_DEFS.length;
@@ -95,11 +124,24 @@ export function trackParamIndex(track, key) {
   return paramIndex(`t${track + 1}.${key}`);
 }
 
-export function trackParamsForPage(track, page) {
+/**
+ * Gli 8 parametri mostrati dagli encoder per una pagina. La pagina SORGENTE dipende dalla
+ * modalità della sorgente; la pagina MIX mostra volume (1–4) e pan (5–8) di tutte le tracce.
+ */
+export function trackParamsForPage(track, page, mode = 0) {
   const out = new Array(8).fill(null);
+  if (page === 'mix') {
+    for (let t = 0; t < NUM_TRACKS && t < 4; t++) {
+      out[t] = PARAMS[trackParamIndex(t, 'track.level')];
+      out[t + 4] = PARAMS[trackParamIndex(t, 'track.pan')];
+    }
+    return out;
+  }
   if (track < 0 || track >= NUM_TRACKS) return out;
   for (const p of PARAMS) {
-    if (p.track === track && p.page === page && p.slot !== undefined) out[p.slot] = p;
+    if (p.track !== track || p.page !== page || p.slot === undefined) continue;
+    if (p.mode !== undefined && p.mode !== mode) continue;
+    out[p.slot] = p;
   }
   return out;
 }

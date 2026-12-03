@@ -11,6 +11,9 @@
 //   esattamente dove era arrivato r2. Il risultato è continuo in entrambe le direzioni.
 
 import { Smoother } from './smoother.js';
+import { SampleBuffer, readHermite, PEAK_BIN_SHIFT } from './sampleBuffer.js';
+
+export { PEAK_BIN_SHIFT };
 
 export const TAPE_PARAM = Object.freeze({
   SPEED: 0, // ottave, -2..+2
@@ -30,6 +33,7 @@ export const TAPE_STATE = Object.freeze({
   PLAYING: 2,
   OVERDUB: 3,
   STOPPED: 4,
+  LOADING: 5,
 });
 
 export const TAPE_CMD = Object.freeze({
@@ -39,30 +43,31 @@ export const TAPE_CMD = Object.freeze({
   CLEAR: 3,
 });
 
-export const PEAK_BIN_SHIFT = 8; // 256 campioni per bin della panoramica
-const GUARD = 4; // campioni di margine per l'interpolazione
 const RUN_FADE_MS = 5;
 const HALF_PI = Math.PI * 0.5;
+const LOAD_CHUNK = 32768; // campioni copiati per blocco durante il caricamento di un file
 
 function dbToGain(db) {
   return Math.pow(10, db / 20);
 }
 
 export class TapeLooper {
-  constructor(maxSeconds = 60) {
-    this.maxSeconds = maxSeconds;
+  constructor(sampleBufferOrSeconds = 60) {
+    this.sb = sampleBufferOrSeconds instanceof SampleBuffer
+      ? sampleBufferOrSeconds
+      : new SampleBuffer(sampleBufferOrSeconds);
     this.sampleRate = 0;
-    this.capacity = 0;
-    this.bufL = null;
-    this.bufR = null;
-    this.peaks = null; // massimo |x| per bin, per la UI
-    this.peaksVersion = 0;
-    this._lastPeakBin = -1;
 
     this.state = TAPE_STATE.EMPTY;
-    this.recLen = 0;
     this.writePos = 0;
     this.phase = 0;
+    this.playbackEnabled = true;
+
+    // Caricamento esterno (file): sorgenti e cursore
+    this.loadL = null;
+    this.loadR = null;
+    this.loadLen = 0;
+    this.loadPos = 0;
 
     // Parametri discreti / geometrici
     this.reverse = 0;
@@ -86,6 +91,15 @@ export class TapeLooper {
     this.sRun = new Smoother(0); // dissolvenza di play/stop
   }
 
+  // Accesso comodo (e usato dai test) ai dati del buffer condiviso.
+  get recLen() { return this.sb.length; }
+  set recLen(v) { this.sb.length = v; }
+  get bufL() { return this.sb.L; }
+  get bufR() { return this.sb.R; }
+  get capacity() { return this.sb.capacity; }
+  get peaks() { return this.sb.peaks; }
+  get peaksVersion() { return this.sb.version; }
+
   setSmoothingMs(id, ms) {
     switch (id) {
       case TAPE_PARAM.SPEED: this.sSpeed.setTime(ms); break;
@@ -97,13 +111,8 @@ export class TapeLooper {
   }
 
   prepare(sampleRate /* , maxBlockSize */) {
-    if (sampleRate !== this.sampleRate) {
-      this.sampleRate = sampleRate;
-      this.capacity = Math.ceil(this.maxSeconds * sampleRate) + GUARD;
-      this.bufL = new Float32Array(this.capacity);
-      this.bufR = new Float32Array(this.capacity);
-      this.peaks = new Float32Array((this.capacity >> PEAK_BIN_SHIFT) + 1);
-    }
+    this.sampleRate = sampleRate;
+    this.sb.prepare(sampleRate);
     this.sSpeed.prepare(sampleRate);
     this.sFeedback.prepare(sampleRate);
     this.sInGain.prepare(sampleRate);
@@ -115,6 +124,14 @@ export class TapeLooper {
 
   setTempo(bpm) {
     this.bpm = bpm;
+  }
+
+  /** In modalità Poly/Slice il nastro registra ma non riproduce. */
+  setPlaybackEnabled(on) {
+    this.playbackEnabled = on;
+    if (!on && (this.state === TAPE_STATE.PLAYING || this.state === TAPE_STATE.OVERDUB)) {
+      this.state = TAPE_STATE.STOPPED;
+    }
   }
 
   setParam(id, value) {
@@ -134,27 +151,38 @@ export class TapeLooper {
 
   command(cmd) {
     const S = TAPE_STATE;
+    if (this.state === S.LOADING) return;
+    const play = this.playbackEnabled;
     switch (cmd) {
       case TAPE_CMD.REC:
         if (this.state === S.EMPTY) {
           this.writePos = 0;
-          this.recLen = 0;
-          this._lastPeakBin = -1;
+          this.sb.length = 0;
+          this.sb.resetPeakCursor();
           this.state = S.RECORDING;
         } else if (this.state === S.RECORDING) {
-          this._closeLoop(S.PLAYING);
+          this._closeLoop(play ? S.PLAYING : S.STOPPED);
         } else if (this.state === S.PLAYING) {
           this.state = S.OVERDUB;
         } else if (this.state === S.OVERDUB) {
           this.state = S.PLAYING;
         } else if (this.state === S.STOPPED) {
-          this._rewind();
-          this.state = S.OVERDUB;
+          if (play) {
+            this._rewind();
+            this.state = S.OVERDUB;
+          } else {
+            // In Poly/Slice REC sostituisce il campione con una nuova registrazione.
+            this.writePos = 0;
+            this.sb.length = 0;
+            this.sb.resetPeakCursor();
+            this._updateRegion();
+            this.state = S.RECORDING;
+          }
         }
         break;
       case TAPE_CMD.PLAY:
-        if (this.state === S.RECORDING) this._closeLoop(S.PLAYING);
-        else if (this.state === S.STOPPED) { this._rewind(); this.state = S.PLAYING; }
+        if (this.state === S.RECORDING) this._closeLoop(play ? S.PLAYING : S.STOPPED);
+        else if (play && this.state === S.STOPPED) { this._rewind(); this.state = S.PLAYING; }
         else if (this.state === S.OVERDUB) this.state = S.PLAYING;
         break;
       case TAPE_CMD.STOP:
@@ -172,17 +200,71 @@ export class TapeLooper {
   // Non azzera il buffer (60 s sarebbero troppi per un blocco audio): la nuova
   // registrazione sovrascrive, e la coda aggiunta dalla quantizzazione viene azzerata.
   clear() {
-    if (this.peaks && this.recLen > 0) {
-      this.peaks.fill(0, 0, (this.recLen >> PEAK_BIN_SHIFT) + 1);
-    }
+    if (this.sb.peaks && this.sb.length > 0) this.sb.clearPeaks(0, this.sb.length);
     this.state = TAPE_STATE.EMPTY;
-    this.recLen = 0;
+    this.sb.length = 0;
     this.writePos = 0;
     this.phase = 0;
-    this._lastPeakBin = -1;
+    this.loadL = null;
+    this.loadR = null;
+    this.sb.resetPeakCursor();
     this.sRun.reset(0);
     this._updateRegion();
-    this.peaksVersion++;
+    this.sb.version++;
+    this.sb.contentId++;
+  }
+
+  /**
+   * Avvia la copia di un campione esterno (già al sample rate del motore). La copia
+   * avviene a pezzi dentro process() per non bloccare il thread audio. I riferimenti
+   * vengono solo trattenuti: nessuna allocazione.
+   */
+  beginLoad(L, R, length) {
+    const len = Math.min(length, this.sb.maxLength, L.length, R.length);
+    if (this.sb.length > 0) this.sb.clearPeaks(0, this.sb.length);
+    this.loadL = L;
+    this.loadR = R;
+    this.loadLen = len;
+    this.loadPos = 0;
+    this.sb.length = 0;
+    this.sb.resetPeakCursor();
+    this.sRun.reset(0);
+    this._updateRegion();
+    this.state = TAPE_STATE.LOADING;
+    this.sb.contentId++;
+  }
+
+  get loadProgress() {
+    return this.state === TAPE_STATE.LOADING && this.loadLen > 0 ? this.loadPos / this.loadLen : 0;
+  }
+
+  _stepLoad() {
+    const sb = this.sb;
+    const srcL = this.loadL, srcR = this.loadR;
+    const end = Math.min(this.loadLen, this.loadPos + LOAD_CHUNK);
+    for (let i = this.loadPos; i < end; i++) {
+      const l = srcL[i];
+      const r = srcR[i];
+      sb.L[i] = l;
+      sb.R[i] = r;
+      sb.markPeak(i, l, r);
+    }
+    this.loadPos = end;
+    sb.version++;
+    if (end >= this.loadLen) {
+      this.loadL = null;
+      this.loadR = null;
+      this.writePos = end;
+      sb.length = end;
+      if (end < 2) {
+        this.clear();
+        return;
+      }
+      this._updateRegion();
+      this._rewind();
+      this.state = TAPE_STATE.STOPPED;
+      sb.contentId++;
+    }
   }
 
   _rewind() {
@@ -190,21 +272,22 @@ export class TapeLooper {
   }
 
   _closeLoop(nextState) {
+    const sb = this.sb;
     let len = this.writePos;
     if (this.quantize && len > 0) {
       const bar = (240 / this.bpm) * this.sampleRate; // 4 battiti
       let bars = Math.max(1, Math.round(len / bar));
-      const maxLen = this.capacity - GUARD;
+      const maxLen = sb.maxLength;
       while (bars > 1 && Math.round(bars * bar) > maxLen) bars--;
       const q = Math.min(maxLen, Math.round(bars * bar));
       if (q > len) {
-        this.bufL.fill(0, len, q);
-        this.bufR.fill(0, len, q);
-        this.peaks.fill(0, (len >> PEAK_BIN_SHIFT) + 1, (q >> PEAK_BIN_SHIFT) + 1);
+        sb.L.fill(0, len, q);
+        sb.R.fill(0, len, q);
+        sb.clearPeaks(len + (1 << PEAK_BIN_SHIFT), q);
       }
       len = q;
     }
-    this.recLen = len;
+    sb.length = len;
     if (len < 2) {
       this.clear();
       return;
@@ -212,11 +295,12 @@ export class TapeLooper {
     this._updateRegion();
     this._rewind();
     this.state = nextState;
-    this.peaksVersion++;
+    sb.version++;
+    sb.contentId++;
   }
 
   _updateRegion() {
-    const recLen = this.recLen;
+    const recLen = this.sb.length;
     if (recLen < 2) {
       this.loopStart = 0; this.loopLen = 0; this.xfade = 0; this.period = 0;
       return;
@@ -239,35 +323,9 @@ export class TapeLooper {
     }
   }
 
-  _read(buf, pos) {
-    const last = this.recLen - 1;
-    const i = Math.floor(pos);
-    const f = pos - i;
-    const im1 = i - 1 < 0 ? 0 : i - 1;
-    const i1 = i + 1 > last ? last : i + 1;
-    const i2 = i + 2 > last ? last : i + 2;
-    const xm1 = buf[im1], x0 = buf[i > last ? last : i], x1 = buf[i1], x2 = buf[i2];
-    const c1 = 0.5 * (x1 - xm1);
-    const c2 = xm1 - 2.5 * x0 + 2 * x1 - 0.5 * x2;
-    const c3 = 0.5 * (x2 - xm1) + 1.5 * (x0 - x1);
-    return ((c3 * f + c2) * f + c1) * f + x0;
-  }
-
-  _markPeak(pos, l, r) {
-    const bin = pos >> PEAK_BIN_SHIFT;
-    const peaks = this.peaks;
-    if (bin !== this._lastPeakBin) {
-      peaks[bin] = 0;
-      this._lastPeakBin = bin;
-    }
-    const a = l < 0 ? -l : l;
-    const b = r < 0 ? -r : r;
-    const m = a > b ? a : b;
-    if (m > peaks[bin]) peaks[bin] = m;
-  }
-
   /** Posizione della testina di lettura (assoluta, in campioni) per la UI. */
   playhead() {
+    if (this.state === TAPE_STATE.RECORDING) return this.writePos;
     if (this.period <= 0) return 0;
     const fadeStart = this.period - this.xfade;
     if (this.xfade > 0 && this.phase >= fadeStart + this.xfade * 0.5) {
@@ -278,7 +336,9 @@ export class TapeLooper {
 
   process(inL, inR, outL, outR, n) {
     const S = TAPE_STATE;
-    const bufL = this.bufL, bufR = this.bufR;
+    const sb = this.sb;
+    if (this.state === S.LOADING) this._stepLoad();
+    const bufL = sb.L, bufR = sb.R;
     const playing = this.state === S.PLAYING || this.state === S.OVERDUB;
     this.sRun.setTarget(playing ? 1 : 0);
     const dir = this.reverse ? -1 : 1;
@@ -298,38 +358,39 @@ export class TapeLooper {
         const w = this.writePos;
         bufL[w] = xL;
         bufR[w] = xR;
-        this._markPeak(w, xL, xR);
+        sb.markPeak(w, xL, xR);
         this.writePos = w + 1;
-        this.recLen = this.writePos;
+        sb.length = this.writePos;
         wrote = true;
-        if (this.writePos >= this.capacity - GUARD) {
-          this._closeLoop(S.PLAYING);
+        if (this.writePos >= sb.maxLength) {
+          this._closeLoop(this.playbackEnabled ? S.PLAYING : S.STOPPED);
         }
       } else if (run > 0 && this.period > 0) {
+        const last = sb.length - 1;
         const period = this.period;
         const xf = this.xfade;
         const phase = this.phase;
         const r1 = this.loopStart + xf + phase;
-        let sL = this._read(bufL, r1);
-        let sR = this._read(bufR, r1);
+        let sL = readHermite(bufL, r1, last);
+        let sR = readHermite(bufR, r1, last);
         const fadeStart = period - xf;
         if (xf > 0 && phase >= fadeStart) {
           const t = (phase - fadeStart) / xf;
           const r2 = this.loopStart + (phase - fadeStart);
           const a = Math.cos(t * HALF_PI);
           const b = Math.sin(t * HALF_PI);
-          sL = sL * a + this._read(bufL, r2) * b;
-          sR = sR * a + this._read(bufR, r2) * b;
+          sL = sL * a + readHermite(bufL, r2, last) * b;
+          sR = sR * a + readHermite(bufR, r2, last) * b;
         }
         yL = sL * run;
         yR = sR * run;
 
         if (this.state === S.OVERDUB) {
           let w = Math.round(r1);
-          if (w >= this.recLen) w = this.recLen - 1;
+          if (w > last) w = last;
           bufL[w] = bufL[w] * fb + xL;
           bufR[w] = bufR[w] * fb + xR;
-          this._markPeak(w, bufL[w], bufR[w]);
+          sb.markPeak(w, bufL[w], bufR[w]);
           wrote = true;
         }
 
@@ -343,6 +404,6 @@ export class TapeLooper {
       outR[i] = yR + xR * mon;
     }
 
-    if (wrote) this.peaksVersion++;
+    if (wrote) sb.version++;
   }
 }

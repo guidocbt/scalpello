@@ -3,7 +3,7 @@
 
 import { MODULE } from './ids.js';
 import { Smoother } from './smoother.js';
-import { Track, LEVEL_FLOOR_DB } from './track.js';
+import { Track, LEVEL_FLOOR_DB, SOURCE_INPUT } from './track.js';
 import { Limiter } from './limiter.js';
 
 export const ENGINE_PARAM = Object.freeze({
@@ -24,6 +24,8 @@ export class Engine {
     this.tmpL = null; this.tmpR = null;
     this.masterPeakL = 0;
     this.masterPeakR = 0;
+    // Uscita master del blocco precedente: sorgente per il ricampionamento interno.
+    this.fbL = null; this.fbR = null;
   }
 
   setSmoothingMs(track, module, id, ms) {
@@ -41,6 +43,8 @@ export class Engine {
     this.mixR = new Float32Array(maxBlockSize);
     this.tmpL = new Float32Array(maxBlockSize);
     this.tmpR = new Float32Array(maxBlockSize);
+    this.fbL = new Float32Array(maxBlockSize);
+    this.fbR = new Float32Array(maxBlockSize);
     for (const t of this.tracks) t.prepare(sampleRate, maxBlockSize);
     this.limiter.prepare(sampleRate, maxBlockSize);
     this.sMaster.prepare(sampleRate);
@@ -68,12 +72,30 @@ export class Engine {
     if (track >= 0 && track < this.numTracks) this.tracks[track].command(cmd);
   }
 
-  // n ≤ maxBlockSize. Ogni traccia riceve lo stesso ingresso (routing per traccia in fase 2).
+  noteOn(track, note, vel) {
+    if (track >= 0 && track < this.numTracks) this.tracks[track].noteOn(note, vel);
+  }
+
+  noteOff(track, note) {
+    if (track >= 0 && track < this.numTracks) this.tracks[track].noteOff(note);
+  }
+
+  loadSample(track, L, R, length) {
+    if (track >= 0 && track < this.numTracks) this.tracks[track].beginLoad(L, R, length);
+  }
+
+  // n ≤ maxBlockSize. Ogni traccia legge l'ingresso dal vivo oppure il master del blocco
+  // precedente (ricampionamento: un blocco di ritardo, nessun anello istantaneo).
   process(inL, inR, outL, outR, n) {
     const mixL = this.mixL, mixR = this.mixR, tmpL = this.tmpL, tmpR = this.tmpR;
     for (let i = 0; i < n; i++) { mixL[i] = 0; mixR[i] = 0; }
+    let anySolo = false;
+    for (let t = 0; t < this.numTracks; t++) if (this.tracks[t].solo) anySolo = true;
     for (let t = 0; t < this.numTracks; t++) {
-      this.tracks[t].process(inL, inR, tmpL, tmpR, n);
+      const tr = this.tracks[t];
+      tr.setSoloSilenced(anySolo && !tr.solo);
+      const fromMaster = tr.input === SOURCE_INPUT.MASTER;
+      tr.process(fromMaster ? this.fbL : inL, fromMaster ? this.fbR : inR, tmpL, tmpR, n);
       for (let i = 0; i < n; i++) { mixL[i] += tmpL[i]; mixR[i] += tmpR[i]; }
     }
     for (let i = 0; i < n; i++) {
@@ -91,5 +113,8 @@ export class Engine {
     }
     this.masterPeakL = pL;
     this.masterPeakR = pR;
+    const fbL = this.fbL, fbR = this.fbR;
+    for (let i = 0; i < n; i++) { fbL[i] = outL[i]; fbR[i] = outR[i]; }
+    for (let i = n; i < this.maxBlockSize; i++) { fbL[i] = 0; fbR[i] = 0; }
   }
 }

@@ -5,7 +5,8 @@ import {
   NUM_TRACKS, PARAMS, PARAM_COUNT, ROUTE_TRACK, ROUTE_MODULE, ROUTE_ID,
 } from '../params.js';
 import { TELE, TELE_SIZE, trackTele } from '../telemetry.js';
-import { PEAK_BIN_SHIFT } from '../dsp/tapeLooper.js';
+import { PEAK_BIN_SHIFT } from '../dsp/sampleBuffer.js';
+import { NUM_VOICES } from '../dsp/sampler.js';
 
 const MAX_BLOCK = 128;
 const METER_DECAY_PER_SEC = 0.05; // il picco scende al 5% in un secondo
@@ -63,14 +64,24 @@ class ScalpelloProcessor extends AudioWorkletProcessor {
       case 'cmd':
         this.engine.command(msg.track, msg.cmd);
         break;
+      case 'note':
+        if (msg.on) this.engine.noteOn(msg.track, msg.note, msg.vel);
+        else this.engine.noteOff(msg.track, msg.note);
+        break;
+      case 'load':
+        // I Float32Array arrivano trasferiti: il motore li copia a pezzi nel proprio buffer.
+        this.engine.loadSample(msg.track, msg.L, msg.R, msg.length);
+        break;
       case 'getPeaks': {
         const tr = this.engine.tracks[msg.track];
         if (!tr) break;
-        const tape = tr.tape;
-        const bins = (tape.recLen >> PEAK_BIN_SHIFT) + 1;
+        const sb = tr.sample;
+        const sm = tr.sampler;
+        const bins = (sb.length >> PEAK_BIN_SHIFT) + 1;
         this.port.postMessage({
-          type: 'peaks', track: msg.track, recLen: tape.recLen,
-          version: tape.peaksVersion, peaks: tape.peaks.slice(0, bins),
+          type: 'peaks', track: msg.track, recLen: sb.length,
+          peaks: sb.peaks.slice(0, bins),
+          slices: sm.boundaries.slice(0, sm.numSlices + 1),
         });
         break;
       }
@@ -110,7 +121,21 @@ class ScalpelloProcessor extends AudioWorkletProcessor {
       tele[trackTele(t, TELE.T_LOOP_START)] = tape.loopStart;
       tele[trackTele(t, TELE.T_LOOP_LEN)] = tape.loopLen;
       tele[trackTele(t, TELE.T_XFADE)] = tape.xfade;
-      tele[trackTele(t, TELE.T_PEAKS_VERSION)] = tape.peaksVersion % 1048576;
+      const sm = tr.sampler;
+      tele[trackTele(t, TELE.T_PEAKS_VERSION)] = (tr.sample.version + sm.slicesVersion * 7919) % 1048576;
+      tele[trackTele(t, TELE.T_MODE)] = tr.mode;
+      tele[trackTele(t, TELE.T_LOAD_PROGRESS)] = tape.loadProgress;
+      tele[trackTele(t, TELE.T_NUM_SLICES)] = sm.numSlices;
+      tele[trackTele(t, TELE.T_LAST_SLICE)] = sm.lastSlice;
+      if (tr.mode === 1) { // Poly: la regione mostrata è start..end
+        const len = tr.sample.length;
+        const a = Math.floor(Math.min(sm.polyStart, sm.polyEnd) * len);
+        const b = Math.floor(Math.max(sm.polyStart, sm.polyEnd) * len);
+        tele[trackTele(t, TELE.T_LOOP_START)] = a;
+        tele[trackTele(t, TELE.T_LOOP_LEN)] = b - a;
+        tele[trackTele(t, TELE.T_XFADE)] = 0;
+      }
+      for (let v = 0; v < NUM_VOICES; v++) tele[trackTele(t, TELE.T_VOICE_0 + v)] = sm.voicePosition(v);
     }
   }
 

@@ -20,7 +20,8 @@ src/dsp/        moduli DSP puri (portabili in C++)
 src/worklet/    unico AudioWorkletProcessor che ospita il motore
 src/params.js   registro centrale dei parametri
 src/telemetry.js layout della telemetria worklet → UI
-src/ui/         encoder, display, layout
+src/io/         decodifica dei file, parser AIFF
+src/ui/         encoder, display, tastiera/pad, layout
 test/           test Vitest dei moduli DSP
 ```
 
@@ -29,7 +30,7 @@ Le scelte di progetto sono in [DECISIONS.md](DECISIONS.md).
 ## Stato
 
 - [x] Fase 1 — scheletro: worklet, registro parametri, traccia 1 con Nastro + Filtro, 8 encoder
-- [ ] Fase 2 — 4 tracce, mixer, Poly, Slice, file
+- [x] Fase 2 — 4 tracce, mixer, Poly, Slice, caricamento file, ricampionamento del master
 - [ ] Fase 3 — Grani
 - [ ] Fase 4 — Colore, Spazio
 - [ ] Fase 5 — Modulatori
@@ -45,7 +46,12 @@ Le scelte di progetto sono in [DECISIONS.md](DECISIONS.md).
 | Spazio | play / stop |
 | R | rec → play → overdub → play |
 | Q | quantizza alla battuta |
-| I | ingresso on/off |
-| Backspace | cancella il nastro |
+| I | microfono on/off |
+| L | carica un file (in NASTRO) |
+| Backspace | cancella il campione |
+| A W S E D F T G Y H U J K … | note (Poly) o fette (Slice) |
+| Z / X | ottava o banco giù / su |
 
 Encoder: trascina in verticale. Shift o due dita per la regolazione fine, doppio tap per il valore di default.
+File: pulsante CARICA oppure trascinamento sulla finestra (WAV, AIFF, MP3, M4A).
+Sul telefono, in Poly e Slice, l'interruttore PAD/KNOB alterna pad e encoder.

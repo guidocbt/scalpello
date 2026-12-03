@@ -55,12 +55,12 @@ export class Encoder {
     this._bindEvents();
   }
 
-  bind(param) {
+  bind(param, label) {
     this.param = param;
     this.el.classList.toggle('empty', !param);
     this.el.classList.toggle('switch', !!param && param.unit === 'switch');
     this.el.setAttribute('aria-label', param ? param.name : 'vuoto');
-    this.$name.textContent = param ? param.short : '';
+    this.$name.textContent = param ? (label || param.short) : '';
     this.el.title = param ? param.name : '';
     this.refresh();
   }

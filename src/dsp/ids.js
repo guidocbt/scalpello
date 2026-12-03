@@ -5,4 +5,5 @@ export const MODULE = Object.freeze({
   TRACK: 1,
   TAPE: 2,
   FILTER: 3,
+  SAMPLER: 4,
 });

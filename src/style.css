@@ -27,8 +27,8 @@ body {
 button { font: inherit; color: inherit; }
 
 #app {
-  display: grid;
-  grid-template-rows: auto minmax(140px, 1fr) auto auto auto;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
   height: 100dvh;
   max-width: 1100px;
@@ -49,6 +49,13 @@ button { font: inherit; color: inherit; }
   min-width: 40px; height: 36px; padding: 0 12px; font-weight: 700; cursor: pointer;
 }
 .tracks button.active, .pages button.active { background: var(--text); color: var(--bg); border-color: var(--text); }
+.tracks button { position: relative; }
+.tr-led {
+  position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--ok); opacity: 0;
+}
+.tracks button.muted { text-decoration: line-through; color: var(--dim); }
+.tracks button.solo { box-shadow: inset 0 -3px 0 var(--accent-2); }
 .tracks button:disabled, .pages button:disabled { opacity: 0.35; cursor: not-allowed; }
 .status { margin-left: auto; display: flex; gap: 12px; align-items: center; font-family: var(--mono); font-size: 12px; color: var(--dim); }
 .bpm input {
@@ -58,7 +65,8 @@ button { font: inherit; color: inherit; }
 .cpu.warn { color: var(--rec); }
 
 /* Display */
-.screen { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; min-height: 140px; }
+.screen { flex: 1 1 auto; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; min-height: 140px; }
+.hidden { display: none !important; }
 .display { width: 100%; height: 100%; display: block; }
 
 /* Trasporto */
@@ -71,6 +79,71 @@ button { font: inherit; color: inherit; }
 .transport .t-rec.on { background: var(--rec); border-color: var(--rec); color: #fff; }
 .transport .t-play.on { background: var(--text); color: var(--bg); }
 .transport .toggle.on { border-color: var(--accent); color: var(--accent-2); box-shadow: inset 0 0 0 1px var(--accent); }
+
+/* Riga sorgente: modalità, ingresso, quantizzazione */
+.source-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.seg button, .source-row > button {
+  background: var(--panel); border: 0; height: 40px; padding: 0 14px; font-weight: 800;
+  letter-spacing: 0.08em; font-size: 12px; cursor: pointer; touch-action: manipulation;
+}
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button.on { background: var(--accent); color: #140b05; }
+.source-row > button { border: 1px solid var(--line); border-radius: var(--radius); }
+.source-row > button.on { border-color: var(--accent); color: var(--accent-2); box-shadow: inset 0 0 0 1px var(--accent); }
+.modes { flex: 1 1 auto; }
+.view-toggle { display: none; }
+.modes button { flex: 1; }
+button:disabled { opacity: 0.35; cursor: not-allowed; }
+
+/* Mixer: mute/solo */
+.mixrow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.mixcell { display: flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 8px; }
+.mixcell span { font-weight: 800; width: 16px; color: var(--dim); }
+.mixcell button {
+  flex: 1; height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2);
+  font-weight: 900; cursor: pointer; touch-action: manipulation;
+}
+.mixcell button[data-k="track.mute"].on { background: var(--rec); border-color: var(--rec); color: #fff; }
+.mixcell button[data-k="track.solo"].on { background: var(--accent-2); border-color: var(--accent-2); color: #140b05; }
+
+/* Pannello di esecuzione: tastiera (Poly) e pad (Slice) */
+.play { display: flex; flex-direction: column; gap: 6px; touch-action: none; }
+.play[hidden] { display: none; }
+.play-bar { display: flex; align-items: center; gap: 8px; }
+.pp-label { flex: 1; text-align: center; font-family: var(--mono); font-size: 12px; color: var(--dim); }
+.pp-shift {
+  width: 44px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel);
+  font-weight: 900; font-size: 18px; cursor: pointer;
+}
+.keys { --kw: calc(100% / var(--white)); --bw: calc(var(--kw) * 0.62); position: relative; display: flex; height: 120px; }
+.key { border: 0; padding: 0; cursor: pointer; touch-action: none; }
+.key.white {
+  flex: 1; background: var(--text); color: var(--bg); border-right: 1px solid #b9b2a2;
+  display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px;
+  font-size: 10px; font-weight: 800; border-radius: 0 0 6px 6px;
+}
+.key.black {
+  position: absolute; top: 0; width: var(--bw); height: 62%; background: #23251f;
+  border: 1px solid #000; border-radius: 0 0 5px 5px; z-index: 1;
+}
+.key.white.down { background: var(--accent-2); }
+.key.black.down { background: var(--accent); }
+.pads { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.pad {
+  aspect-ratio: 1.6; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2);
+  font-family: var(--mono); font-weight: 800; color: var(--dim); cursor: pointer; touch-action: none;
+  display: flex; align-items: flex-start; justify-content: flex-start; padding: 6px 8px;
+}
+.pad.last { border-color: var(--accent); color: var(--accent-2); }
+.pad.down { background: var(--accent); color: #140b05; }
+.pad.off { opacity: 0.2; }
+
+.drop-hint {
+  position: fixed; inset: 12px; border: 3px dashed var(--accent); border-radius: 18px; z-index: 30;
+  display: flex; align-items: center; justify-content: center; background: rgba(13, 14, 12, 0.85);
+  font-weight: 900; letter-spacing: 0.08em; pointer-events: none;
+}
 
 /* Pagine */
 .pages { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
@@ -112,6 +185,7 @@ button { font: inherit; color: inherit; }
   position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%);
   background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px;
   font-size: 13px; z-index: 20; max-width: 92vw;
+  pointer-events: none; /* non deve mai intercettare tocchi su tastiera e pad */
 }
 
 /* iPad verticale e tablet piccoli */
@@ -119,12 +193,35 @@ button { font: inherit; color: inherit; }
   .encoders { grid-template-columns: repeat(4, 1fr); }
 }
 
+/* Schermi bassi o smartphone: la pagina scorre, il display ha altezza fissa */
+@media (max-height: 760px), (max-width: 520px) {
+  #app { height: auto; min-height: 100dvh; }
+  .screen { flex: 0 0 auto; height: 150px; min-height: 0; }
+}
+
 /* Smartphone verticale */
 @media (max-width: 520px) {
-  #app { gap: 8px; grid-template-rows: auto minmax(110px, 1fr) auto auto auto; }
+  #app { gap: 8px; }
+  .screen { height: 120px; }
+  .brand { font-size: 13px; letter-spacing: 0.16em; }
+  .tracks button { min-width: 0; flex: 1; padding: 0; }
+  .tracks { flex: 1; }
+  .transport { grid-template-columns: repeat(6, 1fr); gap: 5px; }
+  .transport button { height: 42px; font-size: 11px; letter-spacing: 0.02em; padding: 0; }
+  .source-row { flex-wrap: nowrap; gap: 5px; }
+  .seg button, .source-row > button { height: 36px; padding: 0 7px; font-size: 10.5px; letter-spacing: 0.04em; }
+  .view-toggle:not(.hidden) { display: block; background: var(--accent-2) !important; color: #140b05; border-color: var(--accent-2) !important; }
+  /* Sulla pagina SORGENTE, in Poly/Slice: pad oppure encoder, uno alla volta */
+  #app.on-source.phone-play .encoders { display: none; }
+  #app.on-source:not(.phone-play) .play { display: none; }
+  #app:not(.on-source) .play { display: none; }
+  #app.on-source.phone-play .screen { height: 96px; }
+  .mixrow { grid-template-columns: repeat(2, 1fr); }
+  .keys { height: 140px; }
+  .pad { aspect-ratio: auto; height: clamp(40px, calc((100dvh - 420px) / 4), 72px); padding: 4px 8px; }
+  .pages button { height: 32px; }
+  .play-bar .pp-shift { height: 30px; }
   .status { margin-left: 0; width: 100%; justify-content: space-between; }
-  .transport { grid-template-columns: repeat(3, 1fr); }
-  .transport button { height: 44px; }
   .encoders { gap: 6px; }
   .enc { padding: 6px 2px 8px; }
   .enc-value { font-size: 12px; }

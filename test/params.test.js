@@ -41,11 +41,19 @@ describe('registro parametri', () => {
     expect(clampParam(p, 0.7)).toBe(1);
   });
 
-  it('ogni pagina abilitata ha slot unici', () => {
-    for (const page of ['sorgente', 'filtro']) {
-      const slots = trackParamsForPage(0, page);
-      const used = PARAMS.filter((p) => p.track === 0 && p.page === page);
+  it('ogni pagina (e modalità della sorgente) ha slot unici', () => {
+    for (const [page, mode] of [['sorgente', 0], ['sorgente', 1], ['sorgente', 2], ['filtro', 0]]) {
+      const slots = trackParamsForPage(0, page, mode);
+      const used = PARAMS.filter((p) => p.track === 0 && p.page === page && (p.mode === undefined || p.mode === mode));
       expect(slots.filter(Boolean).length).toBe(used.length);
     }
+  });
+
+  it('la pagina MIX mostra volume e pan delle 4 tracce', () => {
+    const slots = trackParamsForPage(0, 'mix');
+    expect(slots.map((p) => p.id)).toEqual([
+      't1.track.level', 't2.track.level', 't3.track.level', 't4.track.level',
+      't1.track.pan', 't2.track.pan', 't3.track.pan', 't4.track.pan',
+    ]);
   });
 });

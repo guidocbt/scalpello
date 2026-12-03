@@ -8,6 +8,8 @@ const isolation = {
 };
 
 export default defineConfig({
+  // Percorsi relativi: la build funziona anche in una sottocartella (GitHub Pages).
+  base: './',
   server: { headers: isolation, host: true },
   preview: { headers: isolation, host: true },
   test: {

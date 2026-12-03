@@ -17,8 +17,13 @@ export const TELE = Object.freeze({
   T_LOOP_START: 5,
   T_LOOP_LEN: 6,
   T_XFADE: 7,
-  T_PEAKS_VERSION: 8,
-  TRACK_STRIDE: 12,
+  T_PEAKS_VERSION: 8, // cambia quando panoramica o fette vanno richieste di nuovo
+  T_MODE: 9,
+  T_LOAD_PROGRESS: 10, // 0..1 durante il caricamento di un file
+  T_NUM_SLICES: 11,
+  T_LAST_SLICE: 12,
+  T_VOICE_0: 13, // 8 campi: posizione di ogni voce, −1 se spenta
+  TRACK_STRIDE: 24,
 });
 
 export const TELE_SIZE = TELE.TRACK_BASE + NUM_TRACKS * TELE.TRACK_STRIDE;

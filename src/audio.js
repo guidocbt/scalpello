@@ -3,6 +3,9 @@
 import workletUrl from './worklet/processor.js?worker&url';
 import { PARAM_COUNT } from './params.js';
 import { TELE_SIZE } from './telemetry.js';
+import { decodeAudioFile } from './io/decode.js';
+
+export const MAX_SAMPLE_SECONDS = 60;
 
 export class AudioBridge {
   constructor(store) {
@@ -96,6 +99,21 @@ export class AudioBridge {
 
   command(track, cmd) {
     if (this.node) this.node.port.postMessage({ type: 'cmd', track, cmd });
+  }
+
+  note(track, note, vel, on) {
+    if (this.node) this.node.port.postMessage({ type: 'note', track, note, vel, on });
+  }
+
+  /** Decodifica un file e lo trasferisce (senza copia) al worklet. */
+  async loadFile(track, file) {
+    const data = await file.arrayBuffer();
+    const r = await decodeAudioFile(this.ctx, data, MAX_SAMPLE_SECONDS);
+    this.node.port.postMessage(
+      { type: 'load', track, L: r.L, R: r.R, length: r.length },
+      [r.L.buffer, r.R.buffer],
+    );
+    return r;
   }
 
   requestPeaks(track) {

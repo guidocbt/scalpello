@@ -1,7 +1,10 @@
-// Display su canvas: forma d'onda del nastro con regione di loop, crossfade e testina;
-// meter di traccia e master con riduzione del limiter.
+// Display su canvas: forma d'onda del campione con, a seconda della modalità, regione di
+// loop e testina (Nastro), regione start/end e testine delle voci (Poly), fette (Slice).
+// A destra i meter della traccia e del master con la riduzione del limiter.
 import { TELE, trackTele } from '../telemetry.js';
-import { TAPE_STATE, PEAK_BIN_SHIFT } from '../dsp/tapeLooper.js';
+import { TAPE_STATE } from '../dsp/tapeLooper.js';
+import { PEAK_BIN_SHIFT } from '../dsp/sampleBuffer.js';
+import { NUM_VOICES } from '../dsp/sampler.js';
 
 const STATE_LABEL = {
   [TAPE_STATE.EMPTY]: 'VUOTO',
@@ -9,7 +12,9 @@ const STATE_LABEL = {
   [TAPE_STATE.PLAYING]: '▶ PLAY',
   [TAPE_STATE.OVERDUB]: '● OVERDUB',
   [TAPE_STATE.STOPPED]: '■ STOP',
+  [TAPE_STATE.LOADING]: 'CARICAMENTO',
 };
+const MODE_LABEL = ['NASTRO', 'POLY', 'SLICE'];
 
 const C = {
   bg: '#0d0e0c',
@@ -19,9 +24,13 @@ const C = {
   loop: 'rgba(232, 120, 58, 0.10)',
   loopEdge: '#e8783a',
   xfade: 'rgba(232, 120, 58, 0.28)',
+  slice: 'rgba(236, 230, 214, 0.35)',
+  sliceHit: 'rgba(232, 120, 58, 0.30)',
   head: '#f4efe2',
+  voice: '#f6a46b',
   rec: '#ff3b2f',
   text: '#d9d3c3',
+  dim: '#8a8577',
   meterLow: '#8fbf5a',
   meterMid: '#e5c14a',
   meterHigh: '#ff3b2f',
@@ -38,7 +47,7 @@ export class Display {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.peaks = null;
-    this.peaksRecLen = 0;
+    this.slices = null;
     this.w = 0; this.h = 0; this.dpr = 1;
     const ro = new ResizeObserver(() => this.resize());
     ro.observe(canvas);
@@ -54,97 +63,145 @@ export class Display {
     this.canvas.height = Math.round(this.h * this.dpr);
   }
 
-  setPeaks(peaks, recLen) {
+  setPeaks(peaks, recLen, slices) {
     this.peaks = peaks;
-    this.peaksRecLen = recLen;
+    this.slices = slices || null;
   }
 
-  draw(tele, track, numTracks) {
+  draw(tele, track) {
     const g = this.ctx;
     const { w, h, dpr } = this;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = C.bg;
     g.fillRect(0, 0, w, h);
-
     const meterW = 46;
-    const waveW = w - meterW - 10;
-    this._drawWave(g, tele, track, 0, 0, waveW, h);
-    this._drawMeters(g, tele, track, numTracks, w - meterW, 0, meterW, h);
+    this._drawWave(g, tele, track, 0, 0, w - meterW - 10, h);
+    this._drawMeters(g, tele, track, w - meterW, 0, meterW, h);
   }
 
   _drawWave(g, tele, track, x0, y0, w, h) {
-    const state = track < 0 ? TAPE_STATE.EMPTY : tele[trackTele(track, TELE.T_STATE)];
-    const recLen = track < 0 ? 0 : tele[trackTele(track, TELE.T_REC_LEN)];
+    const f = (k) => tele[trackTele(track, k)];
+    const state = f(TELE.T_STATE);
+    const mode = f(TELE.T_MODE);
+    const recLen = f(TELE.T_REC_LEN);
     const mid = y0 + h / 2;
+    const recording = state === TAPE_STATE.RECORDING;
 
-    g.strokeStyle = C.grid;
-    g.lineWidth = 1;
-    g.beginPath();
-    g.moveTo(x0, mid + 0.5);
-    g.lineTo(x0 + w, mid + 0.5);
-    g.stroke();
+    g.fillStyle = C.grid;
+    g.fillRect(x0, Math.round(mid), w, 1);
+
+    if (state === TAPE_STATE.LOADING) {
+      const p = f(TELE.T_LOAD_PROGRESS);
+      g.fillStyle = C.loop;
+      g.fillRect(x0, y0, w * p, h);
+      g.fillStyle = C.loopEdge;
+      g.fillRect(x0, mid - 2, w * p, 4);
+    }
 
     if (recLen > 1) {
-      const start = tele[trackTele(track, TELE.T_LOOP_START)];
-      const len = tele[trackTele(track, TELE.T_LOOP_LEN)];
-      const xf = tele[trackTele(track, TELE.T_XFADE)];
       const sx = (s) => x0 + (s / recLen) * w;
-      const recording = state === TAPE_STATE.RECORDING;
+      const start = f(TELE.T_LOOP_START);
+      const len = f(TELE.T_LOOP_LEN);
+      const showRegion = !recording && len > 0 && mode !== 2;
 
-      if (!recording && len > 0) {
+      if (showRegion) {
         g.fillStyle = C.loop;
         g.fillRect(sx(start), y0, sx(start + len) - sx(start), h);
-        g.fillStyle = C.xfade;
-        g.fillRect(sx(start + len - xf), y0, Math.max(1, sx(start + len) - sx(start + len - xf)), h);
-        g.fillRect(sx(start), y0, Math.max(1, sx(start + xf) - sx(start)), h);
+        if (mode === 0) {
+          const xf = f(TELE.T_XFADE);
+          g.fillStyle = C.xfade;
+          g.fillRect(sx(start + len - xf), y0, Math.max(1, sx(start + len) - sx(start + len - xf)), h);
+          g.fillRect(sx(start), y0, Math.max(1, sx(start + xf) - sx(start)), h);
+        }
+      }
+
+      // Fetta suonata per ultima
+      const slices = this.slices;
+      if (mode === 2 && slices && slices.length > 1) {
+        const last = f(TELE.T_LAST_SLICE);
+        if (last >= 0 && last + 1 < slices.length) {
+          g.fillStyle = C.sliceHit;
+          g.fillRect(sx(slices[last]), y0, sx(slices[last + 1]) - sx(slices[last]), h);
+        }
       }
 
       // Forma d'onda dalla panoramica a bin (256 campioni per bin).
       const peaks = this.peaks;
       if (peaks) {
-        const amp = h * 0.46;
-        const binsTotal = peaks.length;
+        const amp = h * 0.44;
+        const bin = 1 << PEAK_BIN_SHIFT;
         for (let px = 0; px < w; px++) {
-          const a = Math.floor(((px / w) * recLen) / (1 << PEAK_BIN_SHIFT));
-          let b = Math.floor((((px + 1) / w) * recLen) / (1 << PEAK_BIN_SHIFT));
+          const s0 = (px / w) * recLen;
+          const a = Math.floor(s0 / bin);
+          let b = Math.floor((((px + 1) / w) * recLen) / bin);
           if (b <= a) b = a + 1;
           let m = 0;
-          for (let k = a; k < b && k < binsTotal; k++) if (peaks[k] > m) m = peaks[k];
+          for (let k = a; k < b && k < peaks.length; k++) if (peaks[k] > m) m = peaks[k];
           const s = Math.min(1, Math.sqrt(m)) * amp; // radice: rende visibili i livelli bassi
-          const inLoop = recording || ((px / w) * recLen >= start && (px / w) * recLen < start + len);
-          g.fillStyle = inLoop ? C.wave : C.waveDim;
+          const inRegion = !showRegion || (s0 >= start && s0 < start + len);
+          g.fillStyle = inRegion ? C.wave : C.waveDim;
           g.fillRect(x0 + px, mid - s, 1, Math.max(1, 2 * s));
         }
       }
 
-      if (!recording && len > 0) {
+      if (mode === 2 && slices && slices.length > 1) {
+        g.fillStyle = C.slice;
+        g.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        g.textBaseline = 'bottom';
+        const n = slices.length - 1;
+        for (let k = 0; k < n; k++) {
+          const x = sx(slices[k]);
+          g.fillRect(Math.round(x), y0, 1, h);
+          if (n <= 32 && sx(slices[k + 1]) - x > 16) g.fillText(String(k + 1), x + 3, y0 + h - 4);
+        }
+      }
+
+      if (showRegion) {
         g.fillStyle = C.loopEdge;
         g.fillRect(sx(start) - 1, y0, 2, h);
         g.fillRect(sx(start + len) - 1, y0, 2, h);
       }
 
-      if (state === TAPE_STATE.PLAYING || state === TAPE_STATE.OVERDUB) {
-        const ph = tele[trackTele(track, TELE.T_PLAYHEAD)];
+      if (mode === 0 && (state === TAPE_STATE.PLAYING || state === TAPE_STATE.OVERDUB)) {
         g.fillStyle = state === TAPE_STATE.OVERDUB ? C.rec : C.head;
-        g.fillRect(sx(ph) - 1, y0, 2, h);
+        g.fillRect(sx(f(TELE.T_PLAYHEAD)) - 1, y0, 2, h);
+      }
+      if (recording) {
+        g.fillStyle = C.rec;
+        g.fillRect(x0 + w - 2, y0, 2, h);
+      }
+      if (mode !== 0) {
+        g.fillStyle = C.voice;
+        for (let v = 0; v < NUM_VOICES; v++) {
+          const p = f(TELE.T_VOICE_0 + v);
+          if (p >= 0) g.fillRect(sx(p) - 1, y0 + h * 0.15, 2, h * 0.7);
+        }
       }
     }
 
     // Etichette
     g.font = '600 12px ui-monospace, SFMono-Regular, Menlo, monospace';
     g.textBaseline = 'top';
-    g.fillStyle = state === TAPE_STATE.RECORDING || state === TAPE_STATE.OVERDUB ? C.rec : C.text;
-    g.fillText(track < 0 ? 'TRACCIA NON ATTIVA (fase 2)' : STATE_LABEL[state] || '', x0 + 8, y0 + 8);
+    g.fillStyle = recording || state === TAPE_STATE.OVERDUB ? C.rec : C.text;
+    const label = state === TAPE_STATE.LOADING
+      ? `CARICAMENTO ${Math.round(f(TELE.T_LOAD_PROGRESS) * 100)}%`
+      : STATE_LABEL[state] || '';
+    g.fillText(`T${track + 1} · ${MODE_LABEL[mode] || ''} · ${label}`, x0 + 8, y0 + 8);
     if (recLen > 1) {
       const sr = tele[TELE.SAMPLE_RATE] || 48000;
       g.fillStyle = C.text;
       g.textAlign = 'right';
       g.fillText(`${(recLen / sr).toFixed(2)} s`, x0 + w - 8, y0 + 8);
       g.textAlign = 'left';
+    } else if (state === TAPE_STATE.EMPTY) {
+      g.fillStyle = C.dim;
+      g.textAlign = 'center';
+      g.fillText('REC per registrare · CARICA per un file', x0 + w / 2, mid + 10);
+      g.textAlign = 'left';
     }
   }
 
-  _drawMeters(g, tele, track, numTracks, x0, y0, w, h) {
+  _drawMeters(g, tele, track, x0, y0, w, h) {
     const barW = 8;
     const pad = 6;
     const top = y0 + 8;
@@ -157,14 +214,11 @@ export class Display {
       g.fillStyle = lin >= 0.95 ? C.meterHigh : n > 0.8 ? C.meterMid : C.meterLow;
       g.fillRect(x, top + bh - fill, barW, fill);
     };
-    if (track >= 0 && track < numTracks) {
-      bar(x0, tele[trackTele(track, TELE.T_PEAK_L)]);
-      bar(x0 + barW + 2, tele[trackTele(track, TELE.T_PEAK_R)]);
-    }
+    bar(x0, tele[trackTele(track, TELE.T_PEAK_L)]);
+    bar(x0 + barW + 2, tele[trackTele(track, TELE.T_PEAK_R)]);
     const mx = x0 + 2 * barW + 2 + pad;
     bar(mx, tele[TELE.MASTER_L]);
     bar(mx + barW + 2, tele[TELE.MASTER_R]);
-    // Riduzione di guadagno del limiter: barra che scende dall'alto
     const gr = tele[TELE.LIMITER_GAIN];
     if (gr < 0.999) {
       const n = Math.min(1, (-20 * Math.log10(Math.max(1e-4, gr))) / 12);
