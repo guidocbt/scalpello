@@ -144,6 +144,7 @@ class ScalpelloProcessor extends AudioWorkletProcessor {
       const gc = tr.grains;
       tele[trackTele(t, TELE.T_GRAIN_COUNT)] = gc.activeCount;
       tele[trackTele(t, TELE.T_GRAIN_FROZEN)] = gc.freeze;
+      this.decay(trackTele(t, TELE.T_COMP_GR), tr.color.gainReductionDb);
       if (this.grainTeleCounter === 0) {
         const base = trackTele(t, 0);
         for (let g = 0; g < MAX_GRAINS; g++) {

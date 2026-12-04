@@ -1,5 +1,5 @@
-// Una traccia: SORGENTE (Nastro | Poly | Slice) → GRANI → FILTRO → (COLORE) → (SPAZIO)
-// → livello, pan, mute/solo. Gli stadi tra parentesi arrivano nelle fasi successive.
+// Una traccia: SORGENTE (Nastro | Poly | Slice) → GRANI → FILTRO → COLORE → SPAZIO
+// → livello, pan, mute/solo.
 
 import { MODULE } from './ids.js';
 import { Smoother } from './smoother.js';
@@ -8,6 +8,8 @@ import { TapeLooper } from './tapeLooper.js';
 import { Sampler } from './sampler.js';
 import { SvfFilter } from './svf.js';
 import { GrainCloud } from './grains.js';
+import { ColorStage } from './color.js';
+import { SpaceStage } from './space.js';
 
 export const TRACK_PARAM = Object.freeze({
   LEVEL: 0, // dB, -60 = silenzio
@@ -32,6 +34,8 @@ export class Track {
     this.sampler = new Sampler(this.sample);
     this.grains = new GrainCloud();
     this.filter = new SvfFilter();
+    this.color = new ColorStage();
+    this.space = new SpaceStage();
     this.sLevel = new Smoother(1);
     this.sPan = new Smoother(0);
     this.sAudible = new Smoother(1); // mute/solo
@@ -55,6 +59,8 @@ export class Track {
       case MODULE.SAMPLER: this.sampler.setSmoothingMs(id, ms); break;
       case MODULE.GRAINS: this.grains.setSmoothingMs(id, ms); break;
       case MODULE.FILTER: this.filter.setSmoothingMs(id, ms); break;
+      case MODULE.COLOR: this.color.setSmoothingMs(id, ms); break;
+      case MODULE.SPACE: this.space.setSmoothingMs(id, ms); break;
       default: break;
     }
   }
@@ -66,6 +72,8 @@ export class Track {
     this.sampler.prepare(sampleRate, maxBlockSize);
     this.grains.prepare(sampleRate, maxBlockSize);
     this.filter.prepare(sampleRate, maxBlockSize);
+    this.color.prepare(sampleRate, maxBlockSize);
+    this.space.prepare(sampleRate, maxBlockSize);
     this.sLevel.prepare(sampleRate);
     this.sPan.prepare(sampleRate);
     this.sAudible.prepare(sampleRate);
@@ -74,6 +82,7 @@ export class Track {
 
   setTempo(bpm) {
     this.tape.setTempo(bpm);
+    this.space.setTempo(bpm);
   }
 
   setParam(module, id, value) {
@@ -95,6 +104,8 @@ export class Track {
       case MODULE.SAMPLER: this.sampler.setParam(id, value); break;
       case MODULE.GRAINS: this.grains.setParam(id, value); break;
       case MODULE.FILTER: this.filter.setParam(id, value); break;
+      case MODULE.COLOR: this.color.setParam(id, value); break;
+      case MODULE.SPACE: this.space.setParam(id, value); break;
       default: break;
     }
   }
@@ -134,6 +145,8 @@ export class Track {
     this.sampler.processAdd(bL, bR, n);
     this.grains.process(bL, bR, bL, bR, n);
     this.filter.process(bL, bR, bL, bR, n);
+    this.color.process(bL, bR, bL, bR, n);
+    this.space.process(bL, bR, bL, bR, n);
     let pL = 0, pR = 0;
     for (let i = 0; i < n; i++) {
       const g = this.sLevel.next() * this.sAudible.next();

@@ -15,6 +15,8 @@ import { SAMPLER_PARAM } from './dsp/sampler.js';
 import { GRAIN_PARAM } from './dsp/grains.js';
 import { TAPE_PARAM } from './dsp/tapeLooper.js';
 import { SVF_PARAM } from './dsp/svf.js';
+import { COLOR_PARAM } from './dsp/color.js';
+import { SPACE_PARAM, DELAY_DIVISIONS } from './dsp/space.js';
 
 /** Tracce attive nel motore. */
 export const NUM_TRACKS = 4;
@@ -25,8 +27,8 @@ export const PAGES = Object.freeze([
   { id: 'sorgente', name: 'Sorgente', enabled: true },
   { id: 'grani', name: 'Grani', enabled: true, phase: 3 },
   { id: 'filtro', name: 'Filtro', enabled: true },
-  { id: 'colore', name: 'Colore', enabled: false, phase: 4 },
-  { id: 'spazio', name: 'Spazio', enabled: false, phase: 4 },
+  { id: 'colore', name: 'Colore', enabled: true, phase: 4, banks: ['SAT · COMP', 'TEMPI COMP'] },
+  { id: 'spazio', name: 'Spazio', enabled: true, phase: 4, banks: ['DELAY', 'RIVERBERO'] },
   { id: 'mod', name: 'Mod', enabled: false, phase: 5 },
   { id: 'mix', name: 'Mix', enabled: true },
 ]);
@@ -36,6 +38,8 @@ export const PAGES = Object.freeze([
 // disegnato dal centro), module, mp (id del parametro nel modulo), page, slot (0..7),
 // mode (solo pagina SORGENTE: modalità della sorgente in cui il parametro è visibile).
 // Gli slot 8..15 formano il banco B della pagina (encoder 1–8 dopo il cambio banco).
+// when: [chiave, valore] — l'encoder compare solo se quel parametro della traccia vale così
+// (es. tempo del delay libero o sincronizzato). button: pulsante nella riga della pagina.
 const GLOBAL_DEFS = [
   { key: 'bpm', name: 'Tempo', short: 'BPM', unit: 'bpm', min: 40, max: 240, def: 120, curve: 'lin', smoothMs: 0, step: 0.1, module: MODULE.GLOBAL, mp: ENGINE_PARAM.BPM },
   { key: 'master.level', name: 'Volume master', short: 'MASTER', unit: 'dB', min: -60, max: 6, def: 0, curve: 'lin', smoothMs: 20, module: MODULE.GLOBAL, mp: ENGINE_PARAM.MASTER_LEVEL },
@@ -74,6 +78,38 @@ const TRACK_DEFS = [
   { key: 'filter.resonance', name: 'Risonanza', short: 'RISON', unit: '%', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 15, module: MODULE.FILTER, mp: SVF_PARAM.RESONANCE, page: 'filtro', slot: 1 },
   { key: 'filter.morph', name: 'Modo filtro', short: 'MODO', unit: 'mode', min: 0, max: 3, def: 0, curve: 'lin', smoothMs: 15, module: MODULE.FILTER, mp: SVF_PARAM.MORPH, page: 'filtro', slot: 2 },
   { key: 'filter.drive', name: 'Drive', short: 'DRIVE', unit: '%', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 15, module: MODULE.FILTER, mp: SVF_PARAM.DRIVE, page: 'filtro', slot: 3 },
+
+  // COLORE — banco A
+  { key: 'color.drive', name: 'Saturazione', short: 'DRIVE', unit: 'dB', min: 0, max: 36, def: 0, curve: 'lin', smoothMs: 20, module: MODULE.COLOR, mp: COLOR_PARAM.DRIVE, page: 'colore', slot: 0 },
+  { key: 'color.asym', name: 'Asimmetria', short: 'ASIMM', unit: '%', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 20, module: MODULE.COLOR, mp: COLOR_PARAM.ASYM, page: 'colore', slot: 1 },
+  { key: 'color.bits', name: 'Risoluzione', short: 'BIT', unit: 'bits', min: 1, max: 24, def: 24, curve: 'lin', smoothMs: 20, module: MODULE.COLOR, mp: COLOR_PARAM.BITS, page: 'colore', slot: 2 },
+  { key: 'color.downsample', name: 'Riduzione di campionamento', short: 'DOWNSMP', unit: 'x', min: 1, max: 64, def: 1, curve: 'exp', smoothMs: 0, module: MODULE.COLOR, mp: COLOR_PARAM.DOWNSAMPLE, page: 'colore', slot: 3 },
+  { key: 'color.tilt', name: 'EQ tilt', short: 'TILT', unit: 'dB', min: -12, max: 12, def: 0, curve: 'lin', smoothMs: 20, bipolar: true, module: MODULE.COLOR, mp: COLOR_PARAM.TILT, page: 'colore', slot: 4 },
+  { key: 'color.threshold', name: 'Soglia compressore', short: 'SOGLIA', unit: 'dB', min: -60, max: 0, def: -18, curve: 'lin', smoothMs: 20, module: MODULE.COLOR, mp: COLOR_PARAM.THRESHOLD, page: 'colore', slot: 5 },
+  { key: 'color.ratio', name: 'Rapporto compressore', short: 'RATIO', unit: 'ratio', min: 1, max: 20, def: 1, curve: 'exp', smoothMs: 20, module: MODULE.COLOR, mp: COLOR_PARAM.RATIO, page: 'colore', slot: 6 },
+  { key: 'color.makeup', name: 'Guadagno di compensazione', short: 'MAKEUP', unit: 'dB', min: 0, max: 24, def: 0, curve: 'lin', smoothMs: 20, module: MODULE.COLOR, mp: COLOR_PARAM.MAKEUP, page: 'colore', slot: 7 },
+  // COLORE — banco B
+  { key: 'color.attack', name: 'Attacco compressore', short: 'ATTACCO', unit: 'ms', min: 0.1, max: 100, def: 10, curve: 'exp', smoothMs: 0, module: MODULE.COLOR, mp: COLOR_PARAM.ATTACK, page: 'colore', slot: 8 },
+  { key: 'color.release', name: 'Rilascio compressore', short: 'RILASCIO', unit: 'ms', min: 10, max: 2000, def: 150, curve: 'exp', smoothMs: 0, module: MODULE.COLOR, mp: COLOR_PARAM.RELEASE, page: 'colore', slot: 9 },
+
+  // SPAZIO — banco A (delay)
+  { key: 'space.time', name: 'Tempo delay', short: 'TEMPO', unit: 'ms', min: 10, max: 2000, def: 375, curve: 'exp', smoothMs: 0, module: MODULE.SPACE, mp: SPACE_PARAM.DLY_TIME, page: 'spazio', slot: 0, when: ['space.sync', 0] },
+  { key: 'space.div', name: 'Divisione delay', short: 'TEMPO', unit: 'div', min: 0, max: DELAY_DIVISIONS.length - 1, def: 6, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.SPACE, mp: SPACE_PARAM.DLY_DIV, page: 'spazio', slot: 0, when: ['space.sync', 1] },
+  { key: 'space.feedback', name: 'Feedback delay', short: 'FEEDBK', unit: '%', min: 0, max: 1, def: 0.4, curve: 'lin', smoothMs: 20, module: MODULE.SPACE, mp: SPACE_PARAM.DLY_FEEDBACK, page: 'spazio', slot: 1 },
+  { key: 'space.pitch', name: 'Pitch nel feedback', short: 'PITCH FB', unit: 'st', min: -12, max: 12, def: 0, curve: 'lin', smoothMs: 0, step: 1, bipolar: true, module: MODULE.SPACE, mp: SPACE_PARAM.DLY_PITCH, page: 'spazio', slot: 2 },
+  { key: 'space.tone', name: 'Tono del feedback', short: 'TONO', unit: 'tone', min: -1, max: 1, def: 0, curve: 'lin', smoothMs: 20, bipolar: true, module: MODULE.SPACE, mp: SPACE_PARAM.DLY_TONE, page: 'spazio', slot: 3 },
+  { key: 'space.dlyMix', name: 'Mix delay', short: 'MIX DLY', unit: '%', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 20, module: MODULE.SPACE, mp: SPACE_PARAM.DLY_MIX, page: 'spazio', slot: 4 },
+  // SPAZIO — banco B (riverbero)
+  { key: 'space.size', name: 'Dimensione riverbero', short: 'SIZE', unit: '%', min: 0, max: 1, def: 0.5, curve: 'lin', smoothMs: 150, module: MODULE.SPACE, mp: SPACE_PARAM.REV_SIZE, page: 'spazio', slot: 8 },
+  { key: 'space.decay', name: 'Decadimento (RT60)', short: 'DECAY', unit: 'ms', min: 200, max: 30000, def: 2500, curve: 'exp', smoothMs: 0, module: MODULE.SPACE, mp: SPACE_PARAM.REV_DECAY, page: 'spazio', slot: 9 },
+  { key: 'space.damp', name: 'Smorzamento', short: 'DAMP', unit: '%', min: 0, max: 1, def: 0.4, curve: 'lin', smoothMs: 20, module: MODULE.SPACE, mp: SPACE_PARAM.REV_DAMP, page: 'spazio', slot: 10 },
+  { key: 'space.mod', name: 'Modulazione', short: 'MOD', unit: '%', min: 0, max: 1, def: 0.3, curve: 'lin', smoothMs: 20, module: MODULE.SPACE, mp: SPACE_PARAM.REV_MOD, page: 'spazio', slot: 11 },
+  { key: 'space.shimmer', name: 'Shimmer (+12)', short: 'SHIMMER', unit: '%', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 20, module: MODULE.SPACE, mp: SPACE_PARAM.REV_SHIMMER, page: 'spazio', slot: 12 },
+  { key: 'space.revMix', name: 'Mix riverbero', short: 'MIX REV', unit: '%', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 20, module: MODULE.SPACE, mp: SPACE_PARAM.REV_MIX, page: 'spazio', slot: 13 },
+  // SPAZIO — pulsanti
+  { key: 'space.sync', name: 'Delay sincronizzato', short: 'SYNC', unit: 'switch', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.SPACE, mp: SPACE_PARAM.DLY_SYNC, button: 'spazio' },
+  { key: 'space.pingpong', name: 'Ping-pong', short: 'PING-PONG', unit: 'switch', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.SPACE, mp: SPACE_PARAM.DLY_PINGPONG, button: 'spazio' },
+  { key: 'space.freeze', name: 'Freeze', short: 'FREEZE', unit: 'switch', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.SPACE, mp: SPACE_PARAM.FREEZE, button: 'spazio' },
 
   // SORGENTE / Poly
   { key: 'poly.start', name: 'Inizio campione', short: 'INIZIO', unit: '%', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, module: MODULE.SAMPLER, mp: SAMPLER_PARAM.POLY_START, mode: SOURCE_MODE.POLY, page: 'sorgente', slot: 0 },
@@ -146,7 +182,12 @@ export function trackParamIndex(track, key) {
  * Gli 8 parametri mostrati dagli encoder per una pagina. La pagina SORGENTE dipende dalla
  * modalità della sorgente; la pagina MIX mostra volume (1–4) e pan (5–8) di tutte le tracce.
  */
-export function trackParamsForPage(track, page, mode = 0, bank = 0) {
+/**
+ * Gli 8 parametri degli encoder per traccia, pagina, modalità della sorgente e banco.
+ * get(key) → valore corrente di un parametro della traccia, per le condizioni `when`
+ * (senza get vale il default).
+ */
+export function trackParamsForPage(track, page, mode = 0, bank = 0, get = null) {
   const out = new Array(8).fill(null);
   if (page === 'mix') {
     for (let t = 0; t < NUM_TRACKS && t < 4; t++) {
@@ -159,6 +200,10 @@ export function trackParamsForPage(track, page, mode = 0, bank = 0) {
   for (const p of PARAMS) {
     if (p.track !== track || p.page !== page || p.slot === undefined) continue;
     if (p.mode !== undefined && p.mode !== mode) continue;
+    if (p.when) {
+      const v = get ? get(p.when[0]) : PARAMS[trackParamIndex(track, p.when[0])].def;
+      if (Math.round(v) !== p.when[1]) continue;
+    }
     const k = p.slot - bank * 8;
     if (k >= 0 && k < 8) out[k] = p;
   }
@@ -171,6 +216,9 @@ export function pageBanks(page) {
   for (const p of PARAMS) if (p.track === 0 && p.page === page && p.slot > maxSlot) maxSlot = p.slot;
   return Math.floor(maxSlot / 8) + 1;
 }
+
+/** Chiavi dei parametri che cambiano quali encoder sono visibili (condizioni `when`). */
+export const CONDITION_KEYS = new Set(TRACK_DEFS.filter((d) => d.when).map((d) => d.when[0]));
 
 /** Parametri mostrati come pulsanti nella riga della pagina. */
 export function pageButtons(track, page) {

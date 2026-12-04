@@ -85,7 +85,27 @@ export class Display {
     const meterW = 46;
     if (view === 'grains') this._drawGrains(g, tele, track, 0, 0, w - meterW - 10, h, grain);
     else this._drawWave(g, tele, track, 0, 0, w - meterW - 10, h);
+    if (view === 'color') this._drawGr(g, tele, track, w - meterW - 10, h);
     this._drawMeters(g, tele, track, w - meterW, 0, meterW, h);
+  }
+
+  // Riduzione di guadagno del compressore: barra dall'alto, scala 0..24 dB.
+  _drawGr(g, tele, track, right, h) {
+    const gr = tele[trackTele(track, TELE.T_COMP_GR)];
+    const x = right - 14, top = 40, bh = h - 52;
+    g.fillStyle = C.grid;
+    g.fillRect(x, top, 8, bh);
+    g.fillStyle = C.grainRev;
+    g.fillRect(x, top, 8, Math.min(1, gr / 24) * bh);
+    g.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    g.textBaseline = 'top';
+    const txt = `GR −${gr.toFixed(1)} dB`;
+    // Fondo dietro al testo: resta leggibile sopra la forma d'onda
+    const tw = g.measureText(txt).width;
+    g.fillStyle = 'rgba(13, 14, 12, 0.8)';
+    g.fillRect(x - tw - 10, top - 2, tw + 8, 15);
+    g.fillStyle = gr > 0.05 ? C.grainRev : C.dim;
+    g.fillText(txt, x - tw - 6, top);
   }
 
   // Asse x: tempo all'indietro nel buffer circolare, "ora" a destra. Asse y: pitch del grano.

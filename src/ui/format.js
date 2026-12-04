@@ -1,4 +1,5 @@
 // Formattazione dei valori per unità.
+import { DELAY_DIVISIONS } from '../dsp/space.js';
 const MODES = ['LP', 'BP', 'HP', 'NOTCH'];
 const SHAPES = ['HANN', 'TRAP', 'PERC'];
 
@@ -7,7 +8,8 @@ export function formatValue(p, v) {
     case 'Hz':
       return v >= 1000 ? { text: (v / 1000).toFixed(v >= 10000 ? 1 : 2), unit: 'kHz' } : { text: v.toFixed(0), unit: 'Hz' };
     case 'dB':
-      if (p.min <= -60 && v <= -60) return { text: '−∞', unit: 'dB' };
+      if (p.key.endsWith('level') && v <= -60) return { text: '−∞', unit: 'dB' };
+      if (p.key === 'color.drive' && v <= 0) return { text: 'OFF', unit: '' };
       return { text: (v > 0 ? '+' : '') + v.toFixed(1), unit: 'dB' };
     case '%':
       return { text: (v * 100).toFixed(0), unit: '%' };
@@ -36,6 +38,17 @@ export function formatValue(p, v) {
       if (f > 0.96) return { text: MODES[i + 1], unit: '' };
       return { text: `${MODES[i]}›${MODES[i + 1]}`, unit: `${Math.round(f * 100)}%` };
     }
+    case 'bits':
+      return v >= 24 ? { text: 'OFF', unit: '' } : { text: v.toFixed(1), unit: 'bit' };
+    case 'x':
+      return v <= 1.005 ? { text: 'OFF', unit: '' } : { text: '÷' + (v < 10 ? v.toFixed(1) : v.toFixed(0)), unit: '' };
+    case 'ratio':
+      return v <= 1.005 ? { text: 'OFF', unit: '' } : { text: (v < 10 ? v.toFixed(1) : v.toFixed(0)) + ':1', unit: '' };
+    case 'div':
+      return { text: DELAY_DIVISIONS[Math.max(0, Math.min(DELAY_DIVISIONS.length - 1, Math.round(v)))].name, unit: '' };
+    case 'tone':
+      if (Math.abs(v) < 0.01) return { text: 'PIATTO', unit: '' };
+      return { text: `${v < 0 ? 'SCURO' : 'SOTTILE'} ${Math.round(Math.abs(v) * 100)}`, unit: '%' };
     case 'shape':
       return { text: SHAPES[Math.max(0, Math.min(2, Math.round(v)))], unit: '' };
     case 'bpm':

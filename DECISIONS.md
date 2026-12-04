@@ -81,8 +81,34 @@ Scelte non definite dalle specifiche: si è presa l'opzione più semplice e port
 - **Pan per grano**: casuale entro ±SPREAD, legge di potenza costante ×√2, quindi al centro il guadagno è 1.
 - **MIX** è un crossfade dry/wet, livellato in 20 ms. Con GRANI spento, a dissolvenza finita e nessun grano attivo, lo stadio è un bypass esatto.
 
+## Colore
+- **Ordine**: saturazione → bitcrush → compressore → tilt, come elencato nella specifica. Ogni sotto-stadio a riposo viene saltato (drive 0, 24 bit senza downsample, ratio 1 e makeup 0, tilt 0).
+- **Oversampling 2x**: FIR a mezza banda a fase lineare, 31 tappi (Kaiser β 8), usando solo i coefficienti non nulli. Errore di andata e ritorno −85 dB fino a 10 kHz, reiezione delle immagini −85 dB. La banda di transizione è larga (piatto fino a ~16 kHz a 48 kHz). Armoniche appena sopra Nyquist (es. 25 kHz → 23 kHz) restano poco attenuate, ma cadono sopra i 20 kHz; quelle che cadrebbero in banda udibile sono sotto −40 dB (aliasing a 13 kHz: 0,13 senza oversampling, < 0,01 con).
+- **Latenza fissa di 15 campioni** (0,3 ms) per traccia, anche a saturazione spenta: il segnale dry passa per una linea di ritardo uguale. Così accendere il DRIVE non sposta il suono nel tempo e la dissolvenza on/off (15 ms) non crea comb filter.
+- **Saturazione**: `(tanh(g·x + b) − tanh b) / (tanh(g + b) − tanh b)`. Normalizzata al picco, quindi un ingresso a fondo scala resta vicino a 1. L'asimmetria b (0..0,8) genera armoniche pari e una componente continua, tolta da un passa-alto a 8 Hz.
+- **Bitcrush**: quantizzazione `floor(x·q + 0,5)/q` con q = 2^(bit−1); BIT è continuo (1..24) e livellato. Il downsample è un sample-and-hold con fattore continuo (1..64), senza filtro anti-aliasing: l'aliasing è il suono voluto.
+- **Compressore**: feed-forward, stereo collegato (picco del massimo tra L e R), ginocchio morbido di 6 dB, calcolo in dB per campione. Attacco e rilascio sono costanti di tempo a un polo. La riduzione di guadagno è mostrata sul display della pagina COLORE.
+- **Tilt**: un passa-basso a un polo a 650 Hz separa basse e alte, pesate ±tilt/2 dB. A +12 dB: alte +6, basse −6.
+
+## Spazio
+- **Ordine**: delay e poi riverbero, in serie, ciascuno con il proprio MIX (crossfade dry/wet). Con MIX a 0 (assestato) l'effetto viene saltato e le sue linee vengono svuotate a pezzi (8192 campioni o una linea per blocco), così riaprendo il MIX non riappare una coda vecchia e non c'è un picco di CPU.
+- **Delay**: fino a 6,1 s (1/1 a 40 BPM). Lettura Hermite. Il tempo cambia con una costante di 120 ms, quindi girando TEMPO il delay scivola di pitch come un nastro invece di fare click. SYNC sceglie tra tempo libero (10 ms – 2 s) e 16 divisioni (da 1/32 a 1/1, puntate e terzine); l'encoder TEMPO mostra l'una o l'altra.
+- **Loop di feedback**: pitch shifter (±12 st, a semitoni) → tono → soft clip (tanh razionale, ±1). Grazie al soft clip FEEDBACK al 100 % resta stabile (verificato: picco < 2,2 con rumore a 0,9).
+- **TONO** bipolare: a sinistra un passa-basso da 20 kHz a 400 Hz (ripetizioni sempre più scure), a destra un passa-alto da 20 Hz a 2 kHz (sempre più sottili).
+- **Ping-pong**: ingresso sommato in mono sul canale sinistro, i canali si scambiano a ogni ripetizione.
+- **Pitch shifter**: due testine con finestre sin² sfasate di mezzo periodo, finestra di 60 ms. Economico e a bassa latenza, con il tipico "tremolio" a pitch grandi: dentro il feedback è parte del carattere.
+- **Riverbero FDN**: 8 linee (31,7–76,1 ms × SIZE 0,3..2,2), matrice di Hadamard normalizzata, smorzamento a un polo per linea, modulazione triangolare lenta (0,31–0,83 Hz, fino a 1,2 ms), 4 allpass di diffusione per canale in ingresso. DECAY è un RT60 (0,2–30 s) convertito in guadagno per linea, ricalcolato a ogni blocco.
+- **SIZE** è livellato in 150 ms: cambiarlo dà un breve glissato invece di click.
+- **Shimmer**: l'uscita del riverbero passa per un pitch shifter +12 e rientra nell'ingresso. Il guadagno di reiniezione è scalato di (1 − g²) (g = guadagno medio delle linee), perché un riverbero più lungo accumula più energia. Senza questa correzione il loop andava in auto-oscillazione (livello ×35 con DECAY lunghi). Con la correzione la coda shimmer si spegne sempre, più lentamente con DECAY lunghi (verificato da 1 a 30 s).
+- **FREEZE**: ingresso a zero, feedback del delay a 1, linee del riverbero senza perdite né smorzamento. Dissolvenza di 20 ms. Il MIX resta attivo: con MIX a 0 il freeze non si sente.
+- **Livelli**: con DECAY 30 s e rumore continuo il riverbero accumula fino a ~3× di picco; il limiter master protegge l'uscita.
+
+## Prestazioni (fase 4)
+- Caso peggiore misurato in Chromium: 4 tracce × 64 grani + saturazione + bitcrush + compressore + tilt + delay con pitch + riverbero con shimmer = **28 % del tempo audio**. Per traccia, a parte i grani: saturazione 1,3 %, delay con pitch 1 %, riverbero con shimmer 1,4 %, il resto < 0,4 % (Node, un core).
+
 ## Banchi di encoder
-- Le pagine con più di 8 parametri hanno **banchi** (A = slot 0–7, B = slot 8–15), scelti con i pulsanti nella riga della pagina o con il tasto B. GRANI: A = posizione…mix, B = reverse, forma.
+- Le pagine con più di 8 parametri hanno **banchi** (A = slot 0–7, B = slot 8–15), scelti con i pulsanti nella riga della pagina o con il tasto B. I banchi possono avere un nome (SPAZIO: DELAY / RIVERBERO). GRANI: A = posizione…mix, B = reverse, forma.
+- **Encoder condizionati** (`when` nel registro): un parametro compare solo se un altro ha un certo valore. Usato per TEMPO del delay, libero o sincronizzato.
 - I parametri on/off di una pagina (GRANI ON, FREEZE) sono **pulsanti** nella riga della pagina, non encoder: si suonano al volo.
 
 ## Master

@@ -7,4 +7,6 @@ export const MODULE = Object.freeze({
   FILTER: 3,
   SAMPLER: 4,
   GRAINS: 5,
+  COLOR: 6,
+  SPACE: 7,
 });

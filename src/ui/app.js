@@ -2,7 +2,7 @@
 // display, pannello di esecuzione (tastiera/pad) e scorciatoie da tastiera.
 import {
   PAGES, UI_TRACKS, NUM_TRACKS, trackParamsForPage, trackParamIndex, paramIndex,
-  pageBanks, pageButtons,
+  pageBanks, pageButtons, CONDITION_KEYS, PARAMS,
 } from '../params.js';
 import { TELE, trackTele } from '../telemetry.js';
 import { TAPE_CMD, TAPE_STATE } from '../dsp/tapeLooper.js';
@@ -276,7 +276,8 @@ export class App {
       for (let k = 0; k < banks; k++) {
         const b = document.createElement('button');
         b.dataset.bank = String(k);
-        b.textContent = `BANCO ${String.fromCharCode(65 + k)}`;
+        const page = PAGES.find((p) => p.id === this.page);
+        b.textContent = page.banks ? page.banks[k] : `BANCO ${String.fromCharCode(65 + k)}`;
         b.title = 'Cambia banco di encoder (B)';
         seg.appendChild(b);
       }
@@ -313,7 +314,9 @@ export class App {
   }
 
   bindEncoders() {
-    const params = trackParamsForPage(this.track, this.page, this.sourceMode(), this.banks[this.page] || 0);
+    const t = this.track;
+    const params = trackParamsForPage(t, this.page, this.sourceMode(), this.banks[this.page] || 0,
+      (key) => this.store.get(trackParamIndex(t, key)));
     this.encoders.forEach((e, i) => {
       const p = params[i];
       // Nella pagina MIX l'etichetta dice di quale traccia è il parametro.
@@ -363,6 +366,8 @@ export class App {
     }
     this.refreshMixRow();
     this.refreshPageRow();
+    const p = PARAMS[i];
+    if (p && p.track === t && CONDITION_KEYS.has(p.key)) this.bindEncoders();
   }
 
   tapeState() {
@@ -584,7 +589,7 @@ export class App {
       gv.on = this.store.get(trackParamIndex(t, 'grains.on')) >= 0.5;
       this.display.draw(tele, t, 'grains', gv);
     } else {
-      this.display.draw(tele, t);
+      this.display.draw(tele, t, this.page === 'colore' ? 'color' : null);
     }
     requestAnimationFrame(() => this.frame());
   }

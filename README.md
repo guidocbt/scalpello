@@ -32,7 +32,7 @@ Le scelte di progetto sono in [DECISIONS.md](DECISIONS.md).
 - [x] Fase 1 — scheletro: worklet, registro parametri, traccia 1 con Nastro + Filtro, 8 encoder
 - [x] Fase 2 — 4 tracce, mixer, Poly, Slice, caricamento file, ricampionamento del master
 - [x] Fase 3 — Grani: buffer live di 8 s, 64 grani per traccia, freeze, banchi A/B
-- [ ] Fase 4 — Colore, Spazio
+- [x] Fase 4 — Colore (saturazione 2x, bitcrush, compressore, tilt), Spazio (delay con pitch nel feedback, riverbero FDN con shimmer, freeze)
 - [ ] Fase 5 — Modulatori
 - [ ] Fase 6 — MIDI, clock, MIDI learn
 - [ ] Fase 7 — Progetti, export WAV, PWA

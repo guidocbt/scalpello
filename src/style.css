@@ -224,7 +224,8 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
   .mixrow { grid-template-columns: repeat(2, 1fr); }
   .keys { height: 140px; }
   .pad { aspect-ratio: auto; height: clamp(40px, calc((100dvh - 420px) / 4), 72px); padding: 4px 8px; }
-  .pages button { height: 32px; }
+  .pages { gap: 4px; }
+  .pages button { height: 32px; flex: 1 1 auto; min-width: 0; padding: 0 4px; font-size: 10px; letter-spacing: 0.02em; }
   .play-bar .pp-shift { height: 30px; }
   .status { margin-left: 0; width: 100%; justify-content: space-between; }
   .encoders { gap: 6px; }
