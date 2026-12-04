@@ -24,7 +24,7 @@ export const NUM_TRACKS = 4;
 export const UI_TRACKS = 4;
 
 export const PAGES = Object.freeze([
-  { id: 'sorgente', name: 'Sorgente', enabled: true },
+  { id: 'sorgente', name: 'Sorgente', enabled: true, banks: ['SUONO', 'INGRESSO'] },
   { id: 'grani', name: 'Grani', enabled: true, phase: 3 },
   { id: 'filtro', name: 'Filtro', enabled: true },
   { id: 'colore', name: 'Colore', enabled: true, phase: 4, banks: ['SAT · COMP', 'TEMPI COMP'] },
@@ -36,7 +36,8 @@ export const PAGES = Object.freeze([
 // Campi: key, name, short (etichetta encoder), unit, min, max, def, curve ('lin'|'exp'),
 // smoothMs (0 = nessuno), step (opzionale, quantizzazione del valore), bipolar (anello
 // disegnato dal centro), module, mp (id del parametro nel modulo), page, slot (0..7),
-// mode (solo pagina SORGENTE: modalità della sorgente in cui il parametro è visibile).
+// mode (solo pagina SORGENTE: modalità della sorgente in cui il parametro è visibile),
+// slotByMode (slot diverso per ogni modalità: INGRESSO e MONITOR valgono in tutte).
 // Gli slot 8..15 formano il banco B della pagina (encoder 1–8 dopo il cambio banco).
 // when: [chiave, valore] — l'encoder compare solo se quel parametro della traccia vale così
 // (es. tempo del delay libero o sincronizzato). button: pulsante nella riga della pagina.
@@ -53,8 +54,8 @@ const TRACK_DEFS = [
   { key: 'tape.length', name: 'Lunghezza loop', short: 'LUNGH', unit: '%', min: 0, max: 1, def: 1, curve: 'lin', smoothMs: 0, module: MODULE.TAPE, mp: TAPE_PARAM.LENGTH, mode: SOURCE_MODE.TAPE, page: 'sorgente', slot: 3 },
   { key: 'tape.xfade', name: 'Crossfade loop', short: 'XFADE', unit: 'ms', min: 1, max: 250, def: 10, curve: 'exp', smoothMs: 0, module: MODULE.TAPE, mp: TAPE_PARAM.XFADE, mode: SOURCE_MODE.TAPE, page: 'sorgente', slot: 4 },
   { key: 'tape.feedback', name: 'Feedback overdub', short: 'FEEDBK', unit: '%', min: 0, max: 1, def: 0.9, curve: 'lin', smoothMs: 20, module: MODULE.TAPE, mp: TAPE_PARAM.FEEDBACK, mode: SOURCE_MODE.TAPE, page: 'sorgente', slot: 5 },
-  { key: 'tape.inGain', name: 'Guadagno ingresso', short: 'INGRESSO', unit: 'dB', min: -24, max: 24, def: 0, curve: 'lin', smoothMs: 20, bipolar: true, module: MODULE.TAPE, mp: TAPE_PARAM.INPUT_GAIN, mode: SOURCE_MODE.TAPE, page: 'sorgente', slot: 6 },
-  { key: 'tape.monitor', name: 'Monitor ingresso', short: 'MONITOR', unit: '%', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 20, module: MODULE.TAPE, mp: TAPE_PARAM.MONITOR, mode: SOURCE_MODE.TAPE, page: 'sorgente', slot: 7 },
+  { key: 'tape.inGain', name: 'Guadagno ingresso', short: 'INGRESSO', unit: 'dB', min: -24, max: 24, def: 0, curve: 'lin', smoothMs: 20, bipolar: true, module: MODULE.TAPE, mp: TAPE_PARAM.INPUT_GAIN, page: 'sorgente', slot: 6, slotByMode: [6, 8, 8] },
+  { key: 'tape.monitor', name: 'Monitor ingresso', short: 'MONITOR', unit: '%', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 20, module: MODULE.TAPE, mp: TAPE_PARAM.MONITOR, page: 'sorgente', slot: 7, slotByMode: [7, 9, 9] },
   { key: 'tape.quantize', name: 'Quantizza alla battuta', short: 'QUANT', unit: 'switch', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.TAPE, mp: TAPE_PARAM.QUANTIZE },
 
   // GRANI — banco A
@@ -199,21 +200,31 @@ export function trackParamsForPage(track, page, mode = 0, bank = 0, get = null) 
   if (track < 0 || track >= NUM_TRACKS) return out;
   for (const p of PARAMS) {
     if (p.track !== track || p.page !== page || p.slot === undefined) continue;
+    const slot = slotOf(p, mode);
     if (p.mode !== undefined && p.mode !== mode) continue;
     if (p.when) {
       const v = get ? get(p.when[0]) : PARAMS[trackParamIndex(track, p.when[0])].def;
       if (Math.round(v) !== p.when[1]) continue;
     }
-    const k = p.slot - bank * 8;
+    const k = slot - bank * 8;
     if (k >= 0 && k < 8) out[k] = p;
   }
   return out;
 }
 
-/** Numero di banchi da 8 encoder di una pagina (per la traccia 1, uguale per tutte). */
-export function pageBanks(page) {
+function slotOf(p, mode) {
+  return p.slotByMode ? p.slotByMode[mode] : p.slot;
+}
+
+/** Numero di banchi da 8 encoder di una pagina in una modalità della sorgente. */
+export function pageBanks(page, mode = 0) {
   let maxSlot = 0;
-  for (const p of PARAMS) if (p.track === 0 && p.page === page && p.slot > maxSlot) maxSlot = p.slot;
+  for (const p of PARAMS) {
+    if (p.track !== 0 || p.page !== page || p.slot === undefined) continue;
+    if (p.mode !== undefined && p.mode !== mode) continue;
+    const s = slotOf(p, mode);
+    if (s > maxSlot) maxSlot = s;
+  }
   return Math.floor(maxSlot / 8) + 1;
 }
 

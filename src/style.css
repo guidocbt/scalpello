@@ -218,6 +218,7 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
   .view-toggle:not(.hidden) { display: block; background: var(--accent-2) !important; color: #140b05; border-color: var(--accent-2) !important; }
   /* Sulla pagina SORGENTE, in Poly/Slice: pad oppure encoder, uno alla volta */
   #app.on-source.phone-play .encoders { display: none; }
+  #app.on-source.phone-play .page-row { display: none; }
   #app.on-source:not(.phone-play) .play { display: none; }
   #app:not(.on-source) .play { display: none; }
   #app.on-source.phone-play .screen { height: 96px; }

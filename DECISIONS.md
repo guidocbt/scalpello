@@ -108,6 +108,7 @@ Scelte non definite dalle specifiche: si è presa l'opzione più semplice e port
 
 ## Banchi di encoder
 - Le pagine con più di 8 parametri hanno **banchi** (A = slot 0–7, B = slot 8–15), scelti con i pulsanti nella riga della pagina o con il tasto B. I banchi possono avere un nome (SPAZIO: DELAY / RIVERBERO). GRANI: A = posizione…mix, B = reverse, forma.
+- **INGRESSO e MONITOR in tutte le modalità**: valgono anche in Poly e Slice (REC registra in ogni modalità, il monitor suona sempre), ma lì gli 8 encoder del banco A sono già occupati. Stanno quindi nel banco B (SUONO / INGRESSO) di Poly e Slice e restano al loro posto (encoder 7–8) in NASTRO. Il registro lo esprime con `slotByMode`. Su telefono, con i pad visibili, la riga dei banchi è nascosta: compare passando a KNOB.
 - **Encoder condizionati** (`when` nel registro): un parametro compare solo se un altro ha un certo valore. Usato per TEMPO del delay, libero o sincronizzato.
 - I parametri on/off di una pagina (GRANI ON, FREEZE) sono **pulsanti** nella riga della pagina, non encoder: si suonano al volo.
 

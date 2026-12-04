@@ -248,7 +248,7 @@ export class App {
   }
 
   setBank(b) {
-    const n = pageBanks(this.page);
+    const n = pageBanks(this.page, this.sourceMode());
     this.banks[this.page] = ((b % n) + n) % n;
     this.refreshPageRow();
     this.bindEncoders();
@@ -259,7 +259,8 @@ export class App {
     const row = this.$pageRow;
     row.textContent = '';
     const btns = pageButtons(this.track, this.page);
-    const banks = pageBanks(this.page);
+    const banks = pageBanks(this.page, this.sourceMode());
+    if ((this.banks[this.page] || 0) >= banks) this.banks[this.page] = 0;
     for (const p of btns) {
       const b = document.createElement('button');
       b.className = 'toggle';
@@ -335,6 +336,7 @@ export class App {
     this.$view.classList.toggle('hidden', m === SOURCE_MODE.TAPE);
     if (m === SOURCE_MODE.TAPE) this.setPhoneView('knob');
     this.play.setMode(m);
+    if (this.page === 'sorgente') this.buildPageRow(); // i banchi dipendono dalla modalità
   }
 
   refreshMixRow() {

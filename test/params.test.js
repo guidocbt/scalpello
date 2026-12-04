@@ -43,7 +43,7 @@ describe('registro parametri', () => {
 
   it('ogni pagina (e modalità della sorgente) ha slot unici', () => {
     for (const [page, mode] of [['sorgente', 0], ['sorgente', 1], ['sorgente', 2], ['filtro', 0]]) {
-      const slots = trackParamsForPage(0, page, mode);
+      const slots = [...trackParamsForPage(0, page, mode, 0), ...trackParamsForPage(0, page, mode, 1)];
       const used = PARAMS.filter((p) => p.track === 0 && p.page === page && (p.mode === undefined || p.mode === mode));
       expect(slots.filter(Boolean).length).toBe(used.length);
     }
@@ -70,5 +70,19 @@ describe('banchi e pulsanti di pagina', () => {
     expect(b[1].key).toBe('grains.shape');
     expect(b.slice(2).every((p) => p === null)).toBe(true);
     expect(pageButtons(1, 'grani').map((p) => p.key)).toEqual(['grains.on', 'grains.freeze']);
+  });
+
+  it('INGRESSO e MONITOR sono raggiungibili in tutte le modalità della sorgente', async () => {
+    const { trackParamsForPage, pageBanks } = await import('../src/params.js');
+    expect(pageBanks('sorgente', 0)).toBe(1);
+    const tape = trackParamsForPage(0, 'sorgente', 0, 0).map((p) => p && p.key);
+    expect(tape.slice(6)).toEqual(['tape.inGain', 'tape.monitor']);
+    for (const mode of [1, 2]) {
+      expect(pageBanks('sorgente', mode)).toBe(2);
+      const a = trackParamsForPage(0, 'sorgente', mode, 0).map((p) => p && p.key);
+      expect(a).not.toContain('tape.monitor');
+      const b = trackParamsForPage(0, 'sorgente', mode, 1).map((p) => p && p.key);
+      expect(b.slice(0, 2)).toEqual(['tape.inGain', 'tape.monitor']);
+    }
   });
 });
