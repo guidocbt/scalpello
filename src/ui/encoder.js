@@ -1,6 +1,6 @@
 // Encoder virtuale: drag verticale, Shift o due dita = regolazione fine, doppio tap = default,
 // tap su un interruttore = commuta, frecce da tastiera quando ha il fuoco.
-// L'anello ha già lo strato per la modulazione (fase 5).
+// Un arco esterno (colore della modulazione) mostra il valore modulato attorno alla base.
 import { toNormalized, fromNormalized } from '../params.js';
 import { formatValue } from './format.js';
 
@@ -28,9 +28,11 @@ function arc(cx, cy, r, from, to) {
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export class Encoder {
-  constructor(store) {
+  constructor(store, onPress = null) {
     this.store = store;
+    this.onPress = onPress; // (param) → true per intercettare il tocco (assegnazione MOD)
     this.param = null;
+    this.modOffset = 0;
     this.el = document.createElement('div');
     this.el.className = 'enc';
     this.el.tabIndex = 0;
@@ -44,6 +46,7 @@ export class Encoder {
       <div class="enc-name"></div>
       <div class="enc-value"><span class="enc-num"></span><span class="enc-unit"></span></div>`;
     this.$arc = this.el.querySelector('.enc-arc');
+    this.$mod = this.el.querySelector('.enc-mod');
     this.$ptr = this.el.querySelector('.enc-ptr');
     this.$name = this.el.querySelector('.enc-name');
     this.$num = this.el.querySelector('.enc-num');
@@ -85,6 +88,25 @@ export class Encoder {
     this.$num.textContent = f.text;
     this.$unit.textContent = f.unit;
     this.el.classList.toggle('on', p.unit === 'switch' && v >= 0.5);
+    this._drawMod(n);
+  }
+
+  /** Scostamento normalizzato dovuto alla modulazione (0 = nessuna). */
+  setMod(offset) {
+    if (offset === this.modOffset) return;
+    this.modOffset = offset;
+    if (this.param) this._drawMod(toNormalized(this.param, this.store.get(this.param.index)));
+  }
+
+  _drawMod(n) {
+    const off = this.modOffset;
+    if (!off || !this.param) { this.$mod.setAttribute('d', ''); this.el.classList.remove('modulated'); return; }
+    const m = Math.min(1, Math.max(0, n + off));
+    // Almeno 2° di arco, così una modulazione attiva resta visibile anche a valore fermo.
+    let a = START + n * SWEEP, b = START + m * SWEEP;
+    if (Math.abs(b - a) < 2) b = a + (off >= 0 ? 2 : -2);
+    this.$mod.setAttribute('d', arc(50, 50, 47, a, b));
+    this.el.classList.add('modulated');
   }
 
   _setNorm(n) {
@@ -97,6 +119,7 @@ export class Encoder {
     el.addEventListener('pointerdown', (e) => {
       if (!this.param) return;
       e.preventDefault();
+      if (this.onPress && this.onPress(this.param)) return;
       el.focus({ preventScroll: true });
       el.setPointerCapture(e.pointerId);
       this.pointers.set(e.pointerId, { y: e.clientY, y0: e.clientY, t0: performance.now(), moved: false });

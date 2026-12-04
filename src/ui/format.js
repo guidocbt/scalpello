@@ -1,7 +1,28 @@
 // Formattazione dei valori per unità.
 import { DELAY_DIVISIONS } from '../dsp/space.js';
+import { MOD_DIVISIONS } from '../dsp/modulators.js';
+import { MOD_TARGETS, PARAMS, PAGES } from '../params.js';
 const MODES = ['LP', 'BP', 'HP', 'NOTCH'];
 const SHAPES = ['HANN', 'TRAP', 'PERC'];
+const MOD_TYPES = ['LFO', 'ENV', 'SEQ'];
+const LFO_SHAPES = ['SENO', 'TRIANG', 'DENTE', 'QUADRA', 'S&H', 'CASUALE'];
+const PAGE_SHORT = { sorgente: 'SRC', grani: 'GRN', filtro: 'FLT', colore: 'COL', spazio: 'SPZ', mix: 'MIX' };
+
+/** Nome breve di una destinazione di modulazione (indice nella tabella dei target). */
+export function targetLabel(t) {
+  if (t < 0 || t >= MOD_TARGETS.length) return '—';
+  const p = PARAMS[PARAMS.findIndex((q) => q.track === 0) + MOD_TARGETS[t]];
+  const page = p.page || (p.key.startsWith('track.') ? 'mix' : 'sorgente');
+  return `${PAGE_SHORT[page] || page.toUpperCase()} ${p.short}`;
+}
+
+/** Nome completo di una destinazione (per i messaggi). */
+export function targetName(t) {
+  if (t < 0 || t >= MOD_TARGETS.length) return 'nessuna';
+  const p = PARAMS[PARAMS.findIndex((q) => q.track === 0) + MOD_TARGETS[t]];
+  const page = PAGES.find((g) => g.id === p.page);
+  return page ? `${page.name} · ${p.name}` : p.name;
+}
 
 export function formatValue(p, v) {
   switch (p.unit) {
@@ -49,6 +70,18 @@ export function formatValue(p, v) {
     case 'tone':
       if (Math.abs(v) < 0.01) return { text: 'PIATTO', unit: '' };
       return { text: `${v < 0 ? 'SCURO' : 'SOTTILE'} ${Math.round(Math.abs(v) * 100)}`, unit: '%' };
+    case 'modtype':
+      return { text: MOD_TYPES[Math.max(0, Math.min(2, Math.round(v)))], unit: '' };
+    case 'lfoshape':
+      return { text: LFO_SHAPES[Math.max(0, Math.min(5, Math.round(v)))], unit: '' };
+    case 'moddiv':
+      return { text: MOD_DIVISIONS[Math.max(0, Math.min(MOD_DIVISIONS.length - 1, Math.round(v)))].name, unit: '' };
+    case 'deg':
+      return { text: Math.round(v * 360).toString(), unit: '°' };
+    case 'bip':
+      return { text: (v > 0.005 ? '+' : '') + Math.round(v * 100), unit: '%' };
+    case 'dest':
+      return { text: targetLabel(Math.round(v)), unit: '' };
     case 'shape':
       return { text: SHAPES[Math.max(0, Math.min(2, Math.round(v)))], unit: '' };
     case 'bpm':

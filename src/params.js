@@ -17,6 +17,9 @@ import { TAPE_PARAM } from './dsp/tapeLooper.js';
 import { SVF_PARAM } from './dsp/svf.js';
 import { COLOR_PARAM } from './dsp/color.js';
 import { SPACE_PARAM, DELAY_DIVISIONS } from './dsp/space.js';
+import {
+  MOD_PARAM, MOD_SLOT_STRIDE, NUM_MOD_SLOTS, MOD_DESTS, SEQ_MAX_STEPS, MOD_DIVISIONS, MOD_TYPE,
+} from './dsp/modulators.js';
 
 /** Tracce attive nel motore. */
 export const NUM_TRACKS = 4;
@@ -29,7 +32,7 @@ export const PAGES = Object.freeze([
   { id: 'filtro', name: 'Filtro', enabled: true },
   { id: 'colore', name: 'Colore', enabled: true, phase: 4, banks: ['SAT · COMP', 'TEMPI COMP'] },
   { id: 'spazio', name: 'Spazio', enabled: true, phase: 4, banks: ['DELAY', 'RIVERBERO'] },
-  { id: 'mod', name: 'Mod', enabled: false, phase: 5 },
+  { id: 'mod', name: 'Mod', enabled: true, phase: 5 },
   { id: 'mix', name: 'Mix', enabled: true },
 ]);
 
@@ -94,8 +97,8 @@ const TRACK_DEFS = [
   { key: 'color.release', name: 'Rilascio compressore', short: 'RILASCIO', unit: 'ms', min: 10, max: 2000, def: 150, curve: 'exp', smoothMs: 0, module: MODULE.COLOR, mp: COLOR_PARAM.RELEASE, page: 'colore', slot: 9 },
 
   // SPAZIO — banco A (delay)
-  { key: 'space.time', name: 'Tempo delay', short: 'TEMPO', unit: 'ms', min: 10, max: 2000, def: 375, curve: 'exp', smoothMs: 0, module: MODULE.SPACE, mp: SPACE_PARAM.DLY_TIME, page: 'spazio', slot: 0, when: ['space.sync', 0] },
-  { key: 'space.div', name: 'Divisione delay', short: 'TEMPO', unit: 'div', min: 0, max: DELAY_DIVISIONS.length - 1, def: 6, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.SPACE, mp: SPACE_PARAM.DLY_DIV, page: 'spazio', slot: 0, when: ['space.sync', 1] },
+  { key: 'space.time', name: 'Tempo delay', short: 'TEMPO', unit: 'ms', min: 10, max: 2000, def: 375, curve: 'exp', smoothMs: 0, module: MODULE.SPACE, mp: SPACE_PARAM.DLY_TIME, page: 'spazio', slot: 0, when: [['space.sync', 0]] },
+  { key: 'space.div', name: 'Divisione delay', short: 'TEMPO', unit: 'div', min: 0, max: DELAY_DIVISIONS.length - 1, def: 6, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.SPACE, mp: SPACE_PARAM.DLY_DIV, page: 'spazio', slot: 0, when: [['space.sync', 1]] },
   { key: 'space.feedback', name: 'Feedback delay', short: 'FEEDBK', unit: '%', min: 0, max: 1, def: 0.4, curve: 'lin', smoothMs: 20, module: MODULE.SPACE, mp: SPACE_PARAM.DLY_FEEDBACK, page: 'spazio', slot: 1 },
   { key: 'space.pitch', name: 'Pitch nel feedback', short: 'PITCH FB', unit: 'st', min: -12, max: 12, def: 0, curve: 'lin', smoothMs: 0, step: 1, bipolar: true, module: MODULE.SPACE, mp: SPACE_PARAM.DLY_PITCH, page: 'spazio', slot: 2 },
   { key: 'space.tone', name: 'Tono del feedback', short: 'TONO', unit: 'tone', min: -1, max: 1, def: 0, curve: 'lin', smoothMs: 20, bipolar: true, module: MODULE.SPACE, mp: SPACE_PARAM.DLY_TONE, page: 'spazio', slot: 3 },
@@ -143,6 +146,71 @@ const TRACK_DEFS = [
   { key: 'track.solo', name: 'Solo', short: 'SOLO', unit: 'switch', min: 0, max: 1, def: 0, curve: 'lin', smoothMs: 0, step: 1, module: MODULE.TRACK, mp: TRACK_PARAM.SOLO },
 ];
 
+// ── Modulazione ────────────────────────────────────────────────────────────────────────
+// Parametri che non si possono modulare: struttura della traccia, routing, comandi e
+// l'analisi dei transienti (ricalcolarla a ogni blocco non ha senso).
+const NO_MOD = new Set(['source.mode', 'source.input', 'track.mute', 'track.solo', 'tape.quantize',
+  'slice.count', 'slice.detect', 'slice.sens']);
+
+/** Indici locali (in TRACK_DEFS) dei parametri modulabili; il valore DEST è l'indice qui. */
+export const MOD_TARGETS = Object.freeze(TRACK_DEFS.map((d, i) => (NO_MOD.has(d.key) ? -1 : i)).filter((i) => i >= 0));
+export const MOD_TARGET_COUNT = MOD_TARGETS.length;
+
+/** Nomi dei banchi della pagina MOD per tipo di modulatore. */
+export const MOD_BANK_NAMES = Object.freeze([
+  ['LFO', 'DEST'],
+  ['ENV', 'DEST'],
+  ['SEQ', 'V 1–8', 'V 9–16', 'P 1–8', 'P 9–16', 'DEST'],
+]);
+
+function modDefs() {
+  const out = [];
+  const P = MOD_PARAM;
+  for (let s = 0; s < NUM_MOD_SLOTS; s++) {
+    const k = (n) => `mod${s + 1}.${n}`;
+    const T = k('type'), SYNC = k('sync'), FOLLOW = k('follow');
+    const base = { module: MODULE.MOD, page: 'mod', modSlot: s, curve: 'lin', smoothMs: 0 };
+    const mp = (l) => s * MOD_SLOT_STRIDE + l;
+    const name = (n) => `Mod ${s + 1}: ${n}`;
+    out.push(
+      { ...base, key: T, name: name('tipo'), short: 'TIPO', unit: 'modtype', min: 0, max: 2, def: MOD_TYPE.LFO, step: 1, mp: mp(P.TYPE) },
+      // LFO e SEQ
+      { ...base, key: k('shape'), name: name('forma LFO'), short: 'FORMA', unit: 'lfoshape', min: 0, max: 5, def: 0, step: 1, mp: mp(P.SHAPE), slot: 0, when: [[T, MOD_TYPE.LFO]] },
+      { ...base, key: k('rate'), name: name('velocità'), short: 'RATE', unit: 'Hz', min: 0.02, max: 40, def: 1, curve: 'exp', mp: mp(P.RATE), slot: 1, when: [[T, [MOD_TYPE.LFO, MOD_TYPE.SEQ]], [SYNC, 0]] },
+      { ...base, key: k('div'), name: name('divisione'), short: 'RATE', unit: 'moddiv', min: 0, max: MOD_DIVISIONS.length - 1, def: 6, step: 1, mp: mp(P.DIV), slot: 1, when: [[T, [MOD_TYPE.LFO, MOD_TYPE.SEQ]], [SYNC, 1]] },
+      { ...base, key: k('phase'), name: name('fase'), short: 'FASE', unit: 'deg', min: 0, max: 1, def: 0, mp: mp(P.PHASE), slot: 2, when: [[T, MOD_TYPE.LFO]] },
+      { ...base, key: SYNC, name: name('sincronizzato'), short: 'SYNC', unit: 'switch', min: 0, max: 1, def: 0, step: 1, mp: mp(P.SYNC), button: 'mod', when: [[T, [MOD_TYPE.LFO, MOD_TYPE.SEQ]]] },
+      { ...base, key: k('retrig'), name: name('riparte con la nota'), short: 'RETRIG', unit: 'switch', min: 0, max: 1, def: 0, step: 1, mp: mp(P.RETRIG), button: 'mod', when: [[T, [MOD_TYPE.LFO, MOD_TYPE.SEQ]]] },
+      // ENV
+      { ...base, key: k('attack'), name: name('attacco'), short: 'ATTACCO', unit: 'ms', min: 1, max: 10000, def: 10, curve: 'exp', mp: mp(P.ATTACK), slot: 0, when: [[T, MOD_TYPE.ENV]] },
+      { ...base, key: k('decay'), name: name('decadimento'), short: 'DECAD', unit: 'ms', min: 5, max: 10000, def: 300, curve: 'exp', mp: mp(P.DECAY), slot: 1, when: [[T, MOD_TYPE.ENV]] },
+      { ...base, key: k('sustain'), name: name('sostegno'), short: 'SOSTEGNO', unit: '%', min: 0, max: 1, def: 0.6, mp: mp(P.SUSTAIN), slot: 2, when: [[T, MOD_TYPE.ENV]] },
+      { ...base, key: k('release'), name: name('rilascio'), short: 'RILASCIO', unit: 'ms', min: 5, max: 20000, def: 400, curve: 'exp', mp: mp(P.RELEASE), slot: 3, when: [[T, MOD_TYPE.ENV]] },
+      { ...base, key: FOLLOW, name: name("segue l'ingresso"), short: 'SEGUI INGR', unit: 'switch', min: 0, max: 1, def: 0, step: 1, mp: mp(P.FOLLOW), button: 'mod', when: [[T, MOD_TYPE.ENV]] },
+      { ...base, key: k('thresh'), name: name('soglia'), short: 'SOGLIA', unit: 'dB', min: -60, max: 0, def: -30, mp: mp(P.THRESH), slot: 4, when: [[T, MOD_TYPE.ENV], [FOLLOW, 1]] },
+      // SEQ
+      { ...base, key: k('steps'), name: name('passi'), short: 'PASSI', unit: 'int', min: 2, max: SEQ_MAX_STEPS, def: 8, step: 1, mp: mp(P.STEPS), slot: 0, when: [[T, MOD_TYPE.SEQ]] },
+      { ...base, key: k('walk'), name: name('random walk'), short: 'WALK', unit: '%', min: 0, max: 1, def: 0, mp: mp(P.WALK), slot: 2, when: [[T, MOD_TYPE.SEQ]] },
+      { ...base, key: k('slew'), name: name('slew'), short: 'SLEW', unit: '%', min: 0, max: 1, def: 0, mp: mp(P.SLEW), slot: 3, when: [[T, MOD_TYPE.SEQ]] },
+    );
+    for (let j = 0; j < SEQ_MAX_STEPS; j++) {
+      const ramp = Math.round(((j % 8) / 7 * 2 - 1) * 100) / 100;
+      out.push({ ...base, key: k(`step${j + 1}`), name: name(`valore passo ${j + 1}`), short: `V${j + 1}`, unit: 'bip', min: -1, max: 1, def: ramp, bipolar: true, mp: mp(P.STEP_0 + j), slot: 8 + j, when: [[T, MOD_TYPE.SEQ]] });
+    }
+    for (let j = 0; j < SEQ_MAX_STEPS; j++) {
+      out.push({ ...base, key: k(`prob${j + 1}`), name: name(`probabilità passo ${j + 1}`), short: `P${j + 1}`, unit: '%', min: 0, max: 1, def: 1, mp: mp(P.PROB_0 + j), slot: 24 + j, when: [[T, MOD_TYPE.SEQ]] });
+    }
+    for (let d = 0; d < MOD_DESTS; d++) {
+      out.push({ ...base, key: k(`dst${d + 1}`), name: name(`destinazione ${d + 1}`), short: `DEST ${d + 1}`, unit: 'dest', min: -1, max: MOD_TARGET_COUNT - 1, def: -1, step: 1, mp: mp(P.DST_0 + d), slot: 8 + d, slotBy: [T, [8 + d, 8 + d, 40 + d]] });
+    }
+    for (let d = 0; d < MOD_DESTS; d++) {
+      out.push({ ...base, key: k(`amt${d + 1}`), name: name(`profondità ${d + 1}`), short: `PROF ${d + 1}`, unit: '%', min: -1, max: 1, def: 0, bipolar: true, mp: mp(P.AMT_0 + d), slot: 12 + d, slotBy: [T, [12 + d, 12 + d, 44 + d]] });
+    }
+  }
+  return out;
+}
+TRACK_DEFS.push(...modDefs());
+
 export const GLOBAL_COUNT = GLOBAL_DEFS.length;
 export const TRACK_PARAM_COUNT = TRACK_DEFS.length;
 export const PARAM_COUNT = GLOBAL_COUNT + NUM_TRACKS * TRACK_PARAM_COUNT;
@@ -179,16 +247,50 @@ export function trackParamIndex(track, key) {
   return paramIndex(`t${track + 1}.${key}`);
 }
 
+function matches(v, want) {
+  const r = Math.round(v);
+  return Array.isArray(want) ? want.includes(r) : r === want;
+}
+
 /**
- * Gli 8 parametri mostrati dagli encoder per una pagina. La pagina SORGENTE dipende dalla
- * modalità della sorgente; la pagina MIX mostra volume (1–4) e pan (5–8) di tutte le tracce.
+ * Contesto di una pagina: modalità della sorgente, slot MOD selezionato e get(key) → valore
+ * corrente di un parametro della traccia (per `when` e `slotBy`; senza get vale il default).
  */
+function ctxGet(track, ctx) {
+  if (ctx && ctx.get) return ctx.get;
+  return (key) => PARAMS[trackParamIndex(track, key)].def;
+}
+
+function visible(p, ctx, get) {
+  if (p.mode !== undefined && p.mode !== (ctx.mode || 0)) return false;
+  if (p.modSlot !== undefined && p.modSlot !== (ctx.modSlot || 0)) return false;
+  if (p.when) for (const [key, want] of p.when) if (!matches(get(key), want)) return false;
+  return true;
+}
+
+function slotOf(p, ctx, get) {
+  if (p.slotByMode) return p.slotByMode[ctx.mode || 0];
+  if (p.slotBy) return p.slotBy[1][Math.round(get(p.slotBy[0]))];
+  return p.slot;
+}
+
+/** Parametri con encoder visibili in una pagina: [{ p, slot }]. */
+function pageLayout(track, page, ctx) {
+  const get = ctxGet(track, ctx);
+  const out = [];
+  for (const p of PARAMS) {
+    if (p.track !== track || p.page !== page || p.slot === undefined) continue;
+    if (!visible(p, ctx, get)) continue;
+    out.push({ p, slot: slotOf(p, ctx, get) });
+  }
+  return out;
+}
+
 /**
- * Gli 8 parametri degli encoder per traccia, pagina, modalità della sorgente e banco.
- * get(key) → valore corrente di un parametro della traccia, per le condizioni `when`
- * (senza get vale il default).
+ * Gli 8 parametri degli encoder per traccia, pagina e banco. La pagina MIX mostra volume
+ * (1–4) e pan (5–8) di tutte le tracce. ctx: { mode, modSlot, get }.
  */
-export function trackParamsForPage(track, page, mode = 0, bank = 0, get = null) {
+export function trackParamsForPage(track, page, mode = 0, bank = 0, get = null, modSlot = 0) {
   const out = new Array(8).fill(null);
   if (page === 'mix') {
     for (let t = 0; t < NUM_TRACKS && t < 4; t++) {
@@ -198,43 +300,54 @@ export function trackParamsForPage(track, page, mode = 0, bank = 0, get = null) 
     return out;
   }
   if (track < 0 || track >= NUM_TRACKS) return out;
-  for (const p of PARAMS) {
-    if (p.track !== track || p.page !== page || p.slot === undefined) continue;
-    const slot = slotOf(p, mode);
-    if (p.mode !== undefined && p.mode !== mode) continue;
-    if (p.when) {
-      const v = get ? get(p.when[0]) : PARAMS[trackParamIndex(track, p.when[0])].def;
-      if (Math.round(v) !== p.when[1]) continue;
-    }
+  for (const { p, slot } of pageLayout(track, page, { mode, modSlot, get })) {
     const k = slot - bank * 8;
     if (k >= 0 && k < 8) out[k] = p;
   }
   return out;
 }
 
-function slotOf(p, mode) {
-  return p.slotByMode ? p.slotByMode[mode] : p.slot;
-}
-
-/** Numero di banchi da 8 encoder di una pagina in una modalità della sorgente. */
-export function pageBanks(page, mode = 0) {
+/** Numero di banchi da 8 encoder di una pagina nel contesto dato. */
+export function pageBanks(page, mode = 0, get = null, modSlot = 0, track = 0) {
   let maxSlot = 0;
-  for (const p of PARAMS) {
-    if (p.track !== 0 || p.page !== page || p.slot === undefined) continue;
-    if (p.mode !== undefined && p.mode !== mode) continue;
-    const s = slotOf(p, mode);
-    if (s > maxSlot) maxSlot = s;
-  }
+  for (const { slot } of pageLayout(track, page, { mode, modSlot, get })) if (slot > maxSlot) maxSlot = slot;
   return Math.floor(maxSlot / 8) + 1;
 }
 
-/** Chiavi dei parametri che cambiano quali encoder sono visibili (condizioni `when`). */
-export const CONDITION_KEYS = new Set(TRACK_DEFS.filter((d) => d.when).map((d) => d.when[0]));
+/** Chiavi locali dei parametri che cambiano quali encoder o pulsanti sono visibili. */
+export const CONDITION_KEYS = new Set(TRACK_DEFS.flatMap((d) => [
+  ...(d.when ? d.when.map((w) => w[0]) : []),
+  ...(d.slotBy ? [d.slotBy[0]] : []),
+]));
 
 /** Parametri mostrati come pulsanti nella riga della pagina. */
-export function pageButtons(track, page) {
-  return PARAMS.filter((p) => p.track === track && p.button === page);
+export function pageButtons(track, page, get = null, modSlot = 0) {
+  const g = ctxGet(track, { get });
+  return PARAMS.filter((p) => p.track === track && p.button === page && visible(p, { modSlot }, g));
 }
+
+/** Tabella dei parametri modulabili per il motore (dati puri, array tipizzati). */
+export function modTargetTable() {
+  const defs = MOD_TARGETS.map((i) => TRACK_DEFS[i]);
+  return {
+    count: defs.length,
+    module: Uint8Array.from(defs, (d) => d.module),
+    id: Uint8Array.from(defs, (d) => d.mp),
+    min: Float32Array.from(defs, (d) => d.min),
+    max: Float32Array.from(defs, (d) => d.max),
+    exp: Uint8Array.from(defs, (d) => (d.curve === 'exp' ? 1 : 0)),
+    step: Float32Array.from(defs, (d) => d.step || 0),
+    smoothMs: Float32Array.from(defs, (d) => d.smoothMs),
+    def: Float32Array.from(defs, (d) => d.def),
+  };
+}
+
+/** Per ogni parametro locale della traccia: indice del target di modulazione, −1 se non modulabile. */
+export const TARGET_OF_LOCAL = (() => {
+  const a = new Int16Array(TRACK_PARAM_COUNT).fill(-1);
+  MOD_TARGETS.forEach((local, t) => { a[local] = t; });
+  return a;
+})();
 
 export function clampParam(p, v) {
   if (!(v >= p.min)) v = p.min; // gestisce anche NaN

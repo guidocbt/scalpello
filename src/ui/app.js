@@ -3,7 +3,10 @@
 import {
   PAGES, UI_TRACKS, NUM_TRACKS, trackParamsForPage, trackParamIndex, paramIndex,
   pageBanks, pageButtons, CONDITION_KEYS, PARAMS,
+  GLOBAL_COUNT, TRACK_PARAM_COUNT, TARGET_OF_LOCAL, MOD_BANK_NAMES,
 } from '../params.js';
+import { NUM_MOD_SLOTS, MOD_DESTS, MOD_TYPE, SEQ_MAX_STEPS } from '../dsp/modulators.js';
+import { targetName } from './format.js';
 import { TELE, trackTele } from '../telemetry.js';
 import { TAPE_CMD, TAPE_STATE } from '../dsp/tapeLooper.js';
 import { SOURCE_MODE } from '../dsp/track.js';
@@ -29,6 +32,10 @@ export class App {
     this.track = 0;
     this.page = 'sorgente';
     this.banks = {}; // banco di encoder scelto per pagina (0 = A)
+    this.modSlot = 0; // slot di modulazione mostrato nella pagina MOD
+    this.assigning = false; // ASSEGNA attivo: il prossimo encoder toccato diventa destinazione
+    this.modHist = new Float32Array(256); // storia dell'uscita dello slot mostrato
+    this.modHistPos = 0;
     this.encoders = [];
     this.lastPeaksVersion = -1;
     this.lastPeaksRequest = 0;
@@ -132,7 +139,7 @@ export class App {
       this.$pages.appendChild(b);
     });
     for (let i = 0; i < 8; i++) {
-      const e = new Encoder(this.store);
+      const e = new Encoder(this.store, (p) => this.assignTo(p));
       this.encoders.push(e);
       this.$enc.appendChild(e.el);
     }
@@ -172,6 +179,12 @@ export class App {
       const b = e.target.closest('button');
       if (!b) return;
       if (b.dataset.bank !== undefined) { this.setBank(Number(b.dataset.bank)); return; }
+      if (b.dataset.modslot !== undefined) { this.selectModSlot(Number(b.dataset.modslot)); return; }
+      if (b.dataset.modtype !== undefined) {
+        this.store.set(trackParamIndex(this.track, `mod${this.modSlot + 1}.type`), Number(b.dataset.modtype));
+        return;
+      }
+      if (b.dataset.assign !== undefined) { this.setAssigning(!this.assigning); return; }
       const i = trackParamIndex(this.track, b.dataset.k);
       this.store.set(i, this.store.get(i) >= 0.5 ? 0 : 1);
     });
@@ -247,20 +260,61 @@ export class App {
     this.bindEncoders();
   }
 
+  /** get(key) per la traccia corrente: valori usati dalle condizioni del registro. */
+  trackGetter() {
+    const t = this.track;
+    return (key) => this.store.get(trackParamIndex(t, key));
+  }
+
+  banksOf(page = this.page) {
+    return pageBanks(page, this.sourceMode(), this.trackGetter(), this.modSlot, this.track);
+  }
+
   setBank(b) {
-    const n = pageBanks(this.page, this.sourceMode());
+    const n = this.banksOf();
     this.banks[this.page] = ((b % n) + n) % n;
     this.refreshPageRow();
     this.bindEncoders();
+  }
+
+  selectModSlot(s) {
+    this.modSlot = s;
+    this.modHist.fill(0);
+    this.buildPageRow();
+    this.bindEncoders();
+  }
+
+  modType() {
+    return Math.round(this.store.get(trackParamIndex(this.track, `mod${this.modSlot + 1}.type`)));
+  }
+
+  _seg(cls, label, items) {
+    const seg = document.createElement('div');
+    seg.className = `seg ${cls}`;
+    seg.setAttribute('role', 'radiogroup');
+    seg.setAttribute('aria-label', label);
+    for (const [attr, value, text, title] of items) {
+      const b = document.createElement('button');
+      b.dataset[attr] = String(value);
+      b.textContent = text;
+      if (title) b.title = title;
+      seg.appendChild(b);
+    }
+    return seg;
   }
 
   /** Riga sopra le tab: pulsanti della pagina e, se servono, i banchi di encoder. */
   buildPageRow() {
     const row = this.$pageRow;
     row.textContent = '';
-    const btns = pageButtons(this.track, this.page);
-    const banks = pageBanks(this.page, this.sourceMode());
-    if ((this.banks[this.page] || 0) >= banks) this.banks[this.page] = 0;
+    const isMod = this.page === 'mod';
+    if (isMod) {
+      row.appendChild(this._seg('modslots', 'Slot di modulazione',
+        Array.from({ length: NUM_MOD_SLOTS }, (_, k) => ['modslot', k, `M${k + 1}`, `Slot di modulazione ${k + 1}`])));
+      row.appendChild(this._seg('modtypes', 'Tipo di modulatore',
+        [['modtype', MOD_TYPE.LFO, 'LFO'], ['modtype', MOD_TYPE.ENV, 'ENV'], ['modtype', MOD_TYPE.SEQ, 'SEQ']]));
+    }
+    const btns = pageButtons(this.track, this.page, this.trackGetter(), this.modSlot);
     for (const p of btns) {
       const b = document.createElement('button');
       b.className = 'toggle';
@@ -269,31 +323,94 @@ export class App {
       b.title = p.name;
       row.appendChild(b);
     }
+    if (isMod) {
+      const b = document.createElement('button');
+      b.className = 'toggle assign';
+      b.dataset.assign = '1';
+      b.textContent = 'ASSEGNA';
+      b.title = 'Poi tocca un encoder di qualunque pagina: diventa una destinazione di questo slot (Esc annulla)';
+      row.appendChild(b);
+    }
+    const banks = this.banksOf();
+    if ((this.banks[this.page] || 0) >= banks) this.banks[this.page] = 0;
     if (banks > 1) {
-      const seg = document.createElement('div');
-      seg.className = 'seg banks';
-      seg.setAttribute('role', 'radiogroup');
-      seg.setAttribute('aria-label', 'Banco di encoder');
-      for (let k = 0; k < banks; k++) {
-        const b = document.createElement('button');
-        b.dataset.bank = String(k);
-        const page = PAGES.find((p) => p.id === this.page);
-        b.textContent = page.banks ? page.banks[k] : `BANCO ${String.fromCharCode(65 + k)}`;
-        b.title = 'Cambia banco di encoder (B)';
-        seg.appendChild(b);
-      }
+      const page = PAGES.find((p) => p.id === this.page);
+      const names = isMod ? MOD_BANK_NAMES[this.modType()] : page.banks;
+      const seg = this._seg('banks', 'Banco di encoder', Array.from({ length: banks }, (_, k) => [
+        'bank', k, names ? names[k] : `BANCO ${String.fromCharCode(65 + k)}`, 'Cambia banco di encoder (B)']));
       row.appendChild(seg);
     }
-    row.classList.toggle('hidden', btns.length === 0 && banks <= 1);
+    row.classList.toggle('hidden', row.children.length === 0);
     this.refreshPageRow();
   }
 
   refreshPageRow() {
     const bank = this.banks[this.page] || 0;
+    const type = this.page === 'mod' ? this.modType() : -1;
     for (const b of this.$pageRow.querySelectorAll('button')) {
-      if (b.dataset.bank !== undefined) b.classList.toggle('on', Number(b.dataset.bank) === bank);
-      else b.classList.toggle('on', this.store.get(trackParamIndex(this.track, b.dataset.k)) >= 0.5);
+      const d = b.dataset;
+      let on;
+      if (d.bank !== undefined) on = Number(d.bank) === bank;
+      else if (d.modslot !== undefined) on = Number(d.modslot) === this.modSlot;
+      else if (d.modtype !== undefined) on = Number(d.modtype) === type;
+      else if (d.assign !== undefined) on = this.assigning;
+      else on = this.store.get(trackParamIndex(this.track, d.k)) >= 0.5;
+      b.classList.toggle('on', on);
     }
+  }
+
+  setAssigning(on) {
+    this.assigning = on;
+    this.root.classList.toggle('assigning', on);
+    this.refreshPageRow();
+    if (on) this.toast(`ASSEGNA → MOD ${this.modSlot + 1}: tocca un encoder di questa traccia, in qualunque pagina`);
+  }
+
+  /** Chiamato dall'encoder al tocco: con ASSEGNA attivo il parametro diventa una destinazione. */
+  assignTo(p) {
+    if (!this.assigning) return false;
+    const t = this.track;
+    const local = p.index - GLOBAL_COUNT - p.track * TRACK_PARAM_COUNT;
+    const target = p.track === t && local >= 0 ? TARGET_OF_LOCAL[local] : -1;
+    if (target < 0) {
+      this.toast(p.track !== t ? 'Si possono modulare solo i parametri della traccia selezionata' : `${p.name}: non modulabile`);
+      return true;
+    }
+    const slot = this.modSlot + 1;
+    let free = -1;
+    for (let d = 1; d <= MOD_DESTS; d++) {
+      const v = Math.round(this.store.get(trackParamIndex(t, `mod${slot}.dst${d}`)));
+      if (v === target) { free = d; break; }
+      if (v < 0 && free < 0) free = d;
+    }
+    if (free < 0) {
+      this.toast(`MOD ${slot}: le 4 destinazioni sono occupate`);
+    } else {
+      this.store.set(trackParamIndex(t, `mod${slot}.dst${free}`), target);
+      const amtIdx = trackParamIndex(t, `mod${slot}.amt${free}`);
+      if (this.store.get(amtIdx) === 0) this.store.set(amtIdx, 0.5);
+      const pct = Math.round(this.store.get(amtIdx) * 100);
+      this.toast(`MOD ${slot} → ${targetName(target)} (${pct > 0 ? '+' : ''}${pct}%) · profondità nel banco DEST`);
+    }
+    this.setAssigning(false);
+    return true;
+  }
+
+  /** Scostamento normalizzato del parametro p dovuto alla modulazione (dalla telemetria). */
+  modOffsetOf(p) {
+    if (!p || p.track < 0) return 0;
+    const local = p.index - GLOBAL_COUNT - p.track * TRACK_PARAM_COUNT;
+    const target = TARGET_OF_LOCAL[local];
+    if (target < 0) return 0;
+    const tele = this.audio.tele;
+    let off = 0;
+    for (let s = 1; s <= NUM_MOD_SLOTS; s++) {
+      for (let d = 1; d <= MOD_DESTS; d++) {
+        if (Math.round(this.store.get(trackParamIndex(p.track, `mod${s}.dst${d}`))) !== target) continue;
+        off += this.store.get(trackParamIndex(p.track, `mod${s}.amt${d}`)) * tele[trackTele(p.track, TELE.T_MOD_OUT_0 + s - 1)];
+      }
+    }
+    return off;
   }
 
   selectPage(id) {
@@ -315,9 +432,8 @@ export class App {
   }
 
   bindEncoders() {
-    const t = this.track;
-    const params = trackParamsForPage(t, this.page, this.sourceMode(), this.banks[this.page] || 0,
-      (key) => this.store.get(trackParamIndex(t, key)));
+    const params = trackParamsForPage(this.track, this.page, this.sourceMode(), this.banks[this.page] || 0,
+      this.trackGetter(), this.modSlot);
     this.encoders.forEach((e, i) => {
       const p = params[i];
       // Nella pagina MIX l'etichetta dice di quale traccia è il parametro.
@@ -369,7 +485,10 @@ export class App {
     this.refreshMixRow();
     this.refreshPageRow();
     const p = PARAMS[i];
-    if (p && p.track === t && CONDITION_KEYS.has(p.key)) this.bindEncoders();
+    if (p && p.track === t && CONDITION_KEYS.has(p.key)) {
+      this.buildPageRow();
+      this.bindEncoders();
+    }
   }
 
   tapeState() {
@@ -526,6 +645,7 @@ export class App {
         case 'BracketLeft': this.stepPage(-1); break;
         case 'BracketRight': this.stepPage(1); break;
         case 'KeyB': this.setBank((this.banks[this.page] || 0) + 1); break;
+        case 'Escape': if (this.assigning) this.setAssigning(false); else return; break;
         default: return;
       }
       e.preventDefault();
@@ -584,7 +704,33 @@ export class App {
       this.$cpu.textContent = `DSP ${cpu.toFixed(1)}% · ${Math.round(this.audio.latencyMs)} ms`;
       this.$cpu.classList.toggle('warn', cpu > 60);
     }
-    if (this.page === 'grani') {
+    // Anelli di modulazione sugli encoder
+    for (const e of this.encoders) e.setMod(this.audio.ctx ? this.modOffsetOf(e.param) : 0);
+
+    if (this.page === 'mod') {
+      const s = this.modSlot;
+      const out = tele[trackTele(t, TELE.T_MOD_OUT_0 + s)];
+      this.modHist[this.modHistPos] = out;
+      this.modHistPos = (this.modHistPos + 1) % this.modHist.length;
+      const mv = this.modView || (this.modView = {
+        values: new Float32Array(SEQ_MAX_STEPS), probs: new Float32Array(SEQ_MAX_STEPS), dests: [],
+      });
+      const k = (n) => this.store.get(trackParamIndex(t, `mod${s + 1}.${n}`));
+      mv.slot = s;
+      mv.type = this.modType();
+      mv.out = out;
+      mv.hist = this.modHist;
+      mv.histPos = this.modHistPos;
+      mv.steps = Math.round(k('steps'));
+      mv.step = tele[trackTele(t, TELE.T_MOD_STEP_0 + s)];
+      for (let j = 0; j < SEQ_MAX_STEPS; j++) { mv.values[j] = k(`step${j + 1}`); mv.probs[j] = k(`prob${j + 1}`); }
+      mv.dests.length = 0;
+      for (let d = 1; d <= MOD_DESTS; d++) {
+        const dst = Math.round(k(`dst${d}`));
+        if (dst >= 0) mv.dests.push(`${targetName(dst)} ${Math.round(k(`amt${d}`) * 100)}%`);
+      }
+      this.display.draw(tele, t, 'mod', mv);
+    } else if (this.page === 'grani') {
       const gv = this.grainView || (this.grainView = { position: 0, spray: 0, on: false });
       gv.position = this.store.get(trackParamIndex(t, 'grains.position'));
       gv.spray = this.store.get(trackParamIndex(t, 'grains.spray'));

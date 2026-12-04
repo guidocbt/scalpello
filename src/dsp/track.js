@@ -10,6 +10,7 @@ import { SvfFilter } from './svf.js';
 import { GrainCloud } from './grains.js';
 import { ColorStage } from './color.js';
 import { SpaceStage } from './space.js';
+import { ModMatrix, emptyTargetTable } from './modMatrix.js';
 
 export const TRACK_PARAM = Object.freeze({
   LEVEL: 0, // dB, -60 = silenzio
@@ -28,7 +29,7 @@ const MUTE_FADE_MS = 8;
 const QUARTER_PI = Math.PI / 4;
 
 export class Track {
-  constructor(maxTapeSeconds = 60) {
+  constructor(maxTapeSeconds = 60, modTable = emptyTargetTable(), seed = 1) {
     this.sample = new SampleBuffer(maxTapeSeconds);
     this.tape = new TapeLooper(this.sample);
     this.sampler = new Sampler(this.sample);
@@ -36,6 +37,10 @@ export class Track {
     this.filter = new SvfFilter();
     this.color = new ColorStage();
     this.space = new SpaceStage();
+    this.mods = new ModMatrix(modTable, seed);
+    this.sampleRate = 48000;
+    this.bpm = 120;
+    this.beatPos = 0; // clock del motore, aggiornato prima di ogni blocco
     this.sLevel = new Smoother(1);
     this.sPan = new Smoother(0);
     this.sAudible = new Smoother(1); // mute/solo
@@ -66,6 +71,7 @@ export class Track {
   }
 
   prepare(sampleRate, maxBlockSize) {
+    this.sampleRate = sampleRate;
     this.bufL = new Float32Array(maxBlockSize);
     this.bufR = new Float32Array(maxBlockSize);
     this.tape.prepare(sampleRate, maxBlockSize); // prepara anche il buffer condiviso
@@ -81,6 +87,7 @@ export class Track {
   }
 
   setTempo(bpm) {
+    this.bpm = bpm;
     this.tape.setTempo(bpm);
     this.space.setTempo(bpm);
   }
@@ -106,7 +113,16 @@ export class Track {
       case MODULE.FILTER: this.filter.setParam(id, value); break;
       case MODULE.COLOR: this.color.setParam(id, value); break;
       case MODULE.SPACE: this.space.setParam(id, value); break;
+      case MODULE.MOD: this.mods.setParam(id, value); break;
       default: break;
+    }
+  }
+
+  /** Valore base (dagli encoder) di un parametro modulabile, indice nella tabella dei target. */
+  setTargetBase(t, value) {
+    if (!this.mods.setBase(t, value)) {
+      const tb = this.mods.table;
+      this.setParam(tb.module[t], tb.id[t], value);
     }
   }
 
@@ -122,15 +138,18 @@ export class Track {
   }
 
   noteOn(note, vel) {
+    this.mods.noteOn();
     this.sampler.noteOn(note, vel);
   }
 
   noteOff(note) {
+    this.mods.noteOff();
     this.sampler.noteOff(note);
   }
 
   beginLoad(L, R, length) {
     this.sampler.allNotesOff(true);
+    this.mods.allNotesOff();
     this.tape.beginLoad(L, R, length);
   }
 
@@ -141,6 +160,16 @@ export class Track {
 
   process(inL, inR, outL, outR, n) {
     const bL = this.bufL, bR = this.bufR;
+    // Modulazione a frequenza di controllo: prima dell'audio, con il picco dell'ingresso
+    // del blocco per l'envelope follower.
+    let inPeak = 0;
+    for (let i = 0; i < n; i++) {
+      const a = inL[i] < 0 ? -inL[i] : inL[i];
+      const b = inR[i] < 0 ? -inR[i] : inR[i];
+      if (a > inPeak) inPeak = a;
+      if (b > inPeak) inPeak = b;
+    }
+    this.mods.process(this, n, this.sampleRate, this.bpm, this.beatPos, inPeak);
     this.tape.process(inL, inR, bL, bR, n);
     this.sampler.processAdd(bL, bR, n);
     this.grains.process(bL, bR, bL, bR, n);

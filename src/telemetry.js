@@ -31,7 +31,9 @@ export const TELE = Object.freeze({
   T_GRAIN_PHASE_0: 152, // 64 campi: avanzamento del grano 0..1
   T_GRAIN_BIN_DELAY_0: 216, // 128 campi: posizione dei bin della panoramica
   T_GRAIN_PEAK_0: 344, // 128 campi: picco dei bin
-  TRACK_STRIDE: 472,
+  T_MOD_OUT_0: 472, // 4 campi: uscita di ogni slot di modulazione
+  T_MOD_STEP_0: 476, // 4 campi: passo corrente del sequencer
+  TRACK_STRIDE: 480,
 });
 
 export const TELE_SIZE = TELE.TRACK_BASE + NUM_TRACKS * TELE.TRACK_STRIDE;

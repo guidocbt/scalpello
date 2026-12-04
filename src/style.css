@@ -101,6 +101,9 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 .page-row > button { border: 1px solid var(--line); border-radius: var(--radius); }
 .page-row > button.on { border-color: var(--accent); color: var(--accent-2); box-shadow: inset 0 0 0 1px var(--accent); }
 .page-row .banks { margin-left: auto; }
+.page-row .assign.on { border-color: var(--mod); color: var(--mod); box-shadow: inset 0 0 0 1px var(--mod); }
+#app.assigning .enc:not(.empty) { outline: 1px dashed var(--mod); outline-offset: -3px; cursor: copy; }
+.enc.modulated .enc-name { color: var(--mod); }
 .mixrow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .mixcell { display: flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 8px; }
 .mixcell span { font-weight: 800; width: 16px; color: var(--dim); }

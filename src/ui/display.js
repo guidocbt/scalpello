@@ -84,9 +84,58 @@ export class Display {
     g.fillRect(0, 0, w, h);
     const meterW = 46;
     if (view === 'grains') this._drawGrains(g, tele, track, 0, 0, w - meterW - 10, h, grain);
+    else if (view === 'mod') this._drawMod(g, 0, 0, w - meterW - 10, h, grain);
     else this._drawWave(g, tele, track, 0, 0, w - meterW - 10, h);
     if (view === 'color') this._drawGr(g, tele, track, w - meterW - 10, h);
     this._drawMeters(g, tele, track, w - meterW, 0, meterW, h);
+  }
+
+  // Pagina MOD: storia dell'uscita dello slot (LFO/ENV) o i passi del sequencer (SEQ).
+  _drawMod(g, x0, y0, w, h, mv) {
+    const top = y0 + 18, bh = h - 30;
+    const unipolar = mv.type === 1;
+    const yOf = (v) => (unipolar ? top + bh - v * bh : top + bh / 2 - v * (bh / 2 - 2));
+    g.fillStyle = C.grid;
+    g.fillRect(x0, unipolar ? top + bh : top + bh / 2, w, 1);
+    if (mv.type === 2) {
+      const n = Math.max(2, mv.steps);
+      const cw = w / n;
+      const cur = Math.round(mv.step) % n;
+      for (let j = 0; j < n; j++) {
+        const v = mv.values[j];
+        const y = yOf(v), y0b = yOf(0);
+        g.globalAlpha = 0.25 + 0.75 * mv.probs[j];
+        g.fillStyle = j === cur ? C.grainRev : C.loopEdge;
+        g.fillRect(x0 + j * cw + 2, Math.min(y, y0b), cw - 4, Math.max(2, Math.abs(y - y0b)));
+      }
+      g.globalAlpha = 1;
+    }
+    // Storia dell'uscita (scorre da destra a sinistra)
+    const hist = mv.hist, L = hist.length;
+    g.strokeStyle = C.grainRev;
+    g.lineWidth = 2;
+    g.beginPath();
+    for (let k = 0; k < L; k++) {
+      const v = hist[(mv.histPos + k) % L];
+      const x = x0 + (k / (L - 1)) * w;
+      const y = yOf(v);
+      if (k === 0) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    g.stroke();
+    g.fillStyle = C.grainRev;
+    g.beginPath();
+    g.arc(x0 + w - 4, yOf(mv.out), 4, 0, 2 * Math.PI);
+    g.fill();
+
+    g.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    g.textBaseline = 'top';
+    g.fillStyle = C.text;
+    const typeName = ['LFO', 'ENV', 'SEQ'][mv.type] || '';
+    g.fillText(`MOD ${mv.slot + 1} · ${typeName} · ${(mv.out >= 0 ? '+' : '') + mv.out.toFixed(2)}`, x0 + 6, y0 + 3);
+    g.fillStyle = mv.dests.length ? C.dim : C.dim;
+    const dtext = mv.dests.length ? mv.dests.join('  ·  ') : 'nessuna destinazione: ASSEGNA o banco DEST';
+    g.textBaseline = 'bottom';
+    g.fillText(dtext, x0 + 6, y0 + h - 3, w - 12);
   }
 
   // Riduzione di guadagno del compressore: barra dall'alto, scala 0..24 dB.

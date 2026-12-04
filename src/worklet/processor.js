@@ -3,7 +3,9 @@
 import { Engine } from '../dsp/engine.js';
 import {
   NUM_TRACKS, PARAMS, PARAM_COUNT, ROUTE_TRACK, ROUTE_MODULE, ROUTE_ID,
+  GLOBAL_COUNT, TRACK_PARAM_COUNT, TARGET_OF_LOCAL, modTargetTable,
 } from '../params.js';
+import { NUM_MOD_SLOTS } from '../dsp/modulators.js';
 import { TELE, TELE_SIZE, trackTele } from '../telemetry.js';
 import { PEAK_BIN_SHIFT } from '../dsp/sampleBuffer.js';
 import { NUM_VOICES } from '../dsp/sampler.js';
@@ -23,7 +25,7 @@ class ScalpelloProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
     const opts = (options && options.processorOptions) || {};
-    this.engine = new Engine(NUM_TRACKS, 60);
+    this.engine = new Engine(NUM_TRACKS, 60, modTargetTable());
     for (const p of PARAMS) this.engine.setSmoothingMs(p.track, p.module, p.mp, p.smoothMs);
     this.engine.prepare(sampleRate, MAX_BLOCK);
 
@@ -52,7 +54,13 @@ class ScalpelloProcessor extends AudioWorkletProcessor {
   applyParam(index, value) {
     if (index < 0 || index >= PARAM_COUNT) return;
     this.lastValues[index] = value;
-    this.engine.setParam(ROUTE_TRACK[index], ROUTE_MODULE[index], ROUTE_ID[index], value);
+    const track = ROUTE_TRACK[index];
+    if (track >= 0) {
+      // I parametri modulabili passano dalla matrice: il valore dell'encoder è la base.
+      const t = TARGET_OF_LOCAL[index - GLOBAL_COUNT - track * TRACK_PARAM_COUNT];
+      if (t >= 0) { this.engine.setTargetBase(track, t, value); return; }
+    }
+    this.engine.setParam(track, ROUTE_MODULE[index], ROUTE_ID[index], value);
   }
 
   onMessage(msg) {
@@ -144,6 +152,11 @@ class ScalpelloProcessor extends AudioWorkletProcessor {
       const gc = tr.grains;
       tele[trackTele(t, TELE.T_GRAIN_COUNT)] = gc.activeCount;
       tele[trackTele(t, TELE.T_GRAIN_FROZEN)] = gc.freeze;
+      const mods = tr.mods.mods;
+      for (let s = 0; s < NUM_MOD_SLOTS; s++) {
+        tele[trackTele(t, TELE.T_MOD_OUT_0 + s)] = mods[s].out;
+        tele[trackTele(t, TELE.T_MOD_STEP_0 + s)] = mods[s].currentStep;
+      }
       this.decay(trackTele(t, TELE.T_COMP_GR), tr.color.gainReductionDb);
       if (this.grainTeleCounter === 0) {
         const base = trackTele(t, 0);

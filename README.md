@@ -33,7 +33,7 @@ Le scelte di progetto sono in [DECISIONS.md](DECISIONS.md).
 - [x] Fase 2 — 4 tracce, mixer, Poly, Slice, caricamento file, ricampionamento del master
 - [x] Fase 3 — Grani: buffer live di 8 s, 64 grani per traccia, freeze, banchi A/B
 - [x] Fase 4 — Colore (saturazione 2x, bitcrush, compressore, tilt), Spazio (delay con pitch nel feedback, riverbero FDN con shimmer, freeze)
-- [ ] Fase 5 — Modulatori
+- [x] Fase 5 — Modulatori: 4 slot per traccia (LFO, ENV con envelope follower, SEQ a 16 passi), 4 destinazioni ciascuno, ASSEGNA, anello di modulazione
 - [ ] Fase 6 — MIDI, clock, MIDI learn
 - [ ] Fase 7 — Progetti, export WAV, PWA
 
@@ -50,6 +50,7 @@ Le scelte di progetto sono in [DECISIONS.md](DECISIONS.md).
 | L | carica un file (in NASTRO) |
 | Backspace | cancella il campione |
 | B | banco di encoder successivo (pagine con più di 8 parametri) |
+| Esc | annulla ASSEGNA |
 | A W S E D F T G Y H U J K … | note (Poly) o fette (Slice) |
 | Z / X | ottava o banco giù / su |
 

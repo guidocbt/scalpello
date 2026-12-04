@@ -9,4 +9,5 @@ export const MODULE = Object.freeze({
   GRAINS: 5,
   COLOR: 6,
   SPACE: 7,
+  MOD: 8,
 });
