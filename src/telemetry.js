@@ -1,12 +1,18 @@
 // Layout della telemetria worklet → UI (Float32Array, in SharedArrayBuffer se disponibile).
 import { NUM_TRACKS } from './params.js';
 
+export const BEAT_WRAP = 64;
+export const FRAME_WRAP = 4194304; // 2^22: intero esatto in float32
+
 export const TELE = Object.freeze({
   CPU: 0, // carico del worklet, 0..1 (tempo di calcolo / durata del blocco)
   MASTER_L: 1, // picco con decadimento, lineare
   MASTER_R: 2,
   LIMITER_GAIN: 3, // guadagno minimo del limiter, 1 = nessuna riduzione
   SAMPLE_RATE: 4,
+  BEAT: 5, // posizione del clock in quarti, modulo BEAT_WRAP (precisione float32 costante)
+  CLOCK_FRAME: 6, // frame alla fine dell'ultimo blocco, modulo FRAME_WRAP: riferimento di BEAT
+  CLOCK_RUN: 7, // 1 se il clock avanza (sempre con il clock interno)
   TRACK_BASE: 8,
   // Campi per traccia (offset rispetto a TRACK_BASE + t * TRACK_STRIDE)
   T_PEAK_L: 0,

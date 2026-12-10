@@ -96,6 +96,10 @@ export class ModMatrix {
    * Calcola i modulatori e scrive i target modulati nella traccia (track.setParam e
    * track.setSmoothingMs con modulo e id della tabella).
    */
+  clockReset() {
+    for (let s = 0; s < NUM_MOD_SLOTS; s++) this.mods[s].clockReset();
+  }
+
   process(track, n, sampleRate, bpm, beatPos, inPeak) {
     // I modulatori girano sempre: il loro stato (fase, inviluppo, passo) resta coerente
     // anche quando nessuna destinazione è assegnata, e la UI ne mostra l'uscita.

@@ -21,8 +21,9 @@ src/worklet/    unico AudioWorkletProcessor che ospita il motore
 src/params.js   registro centrale dei parametri
 src/telemetry.js layout della telemetria worklet → UI
 src/io/         decodifica dei file, parser AIFF
+src/midi/       Web MIDI: parsing, stima del BPM, clock in uscita, MIDI learn
 src/ui/         encoder, display, tastiera/pad, layout
-test/           test Vitest dei moduli DSP
+test/           test Vitest dei moduli DSP e MIDI
 ```
 
 Le scelte di progetto sono in [DECISIONS.md](DECISIONS.md).
@@ -34,7 +35,7 @@ Le scelte di progetto sono in [DECISIONS.md](DECISIONS.md).
 - [x] Fase 3 — Grani: buffer live di 8 s, 64 grani per traccia, freeze, banchi A/B
 - [x] Fase 4 — Colore (saturazione 2x, bitcrush, compressore, tilt), Spazio (delay con pitch nel feedback, riverbero FDN con shimmer, freeze)
 - [x] Fase 5 — Modulatori: 4 slot per traccia (LFO, ENV con envelope follower, SEQ a 16 passi), 4 destinazioni ciascuno, ASSEGNA, anello di modulazione
-- [ ] Fase 6 — MIDI, clock, MIDI learn
+- [x] Fase 6 — MIDI: note, clock in/out (24 ppqn, Start/Stop/Continue/Song Position), MIDI learn dei CC su qualunque parametro
 - [ ] Fase 7 — Progetti, export WAV, PWA
 
 ## Scorciatoie
@@ -50,10 +51,19 @@ Le scelte di progetto sono in [DECISIONS.md](DECISIONS.md).
 | L | carica un file (in NASTRO) |
 | Backspace | cancella il campione |
 | B | banco di encoder successivo (pagine con più di 8 parametri) |
-| Esc | annulla ASSEGNA |
+| M | pannello MIDI |
+| Esc | chiude il pannello MIDI, esce da LEARN o annulla ASSEGNA |
 | A W S E D F T G Y H U J K … | note (Poly) o fette (Slice) |
 | Z / X | ottava o banco giù / su |
 
 Encoder: trascina in verticale. Shift o due dita per la regolazione fine, doppio tap per il valore di default.
 File: pulsante CARICA oppure trascinamento sulla finestra (WAV, AIFF, MP3, M4A).
 Sul telefono, in Poly e Slice, l'interruttore PAD/KNOB alterna pad e encoder.
+
+## MIDI
+
+Web MIDI esiste in Chrome, Edge, Opera e Firefox su computer e in Chrome su Android. Non esiste in Safari (macOS e iOS) né in alcun browser su iPhone/iPad: lì il pannello MIDI lo dice e il resto funziona.
+
+- **Note**: alla traccia selezionata, oppure (CANALI 1–4) canale N → traccia N. Il note off va sempre alla traccia del note on.
+- **Clock**: INTERNO o ESTERNO (segue il clock MIDI dell'ingresso; il BPM diventa di sola lettura). CLOCK OUT invia il clock sull'uscita scelta, con Start alla battuta successiva.
+- **LEARN**: tocca LEARN, poi un encoder o un pulsante (anche di altre pagine o tracce), poi muovi un controllo MIDI. L'encoder mostra il CC associato. Le associazioni stanno nel pannello e restano salvate nel browser.

@@ -14,6 +14,7 @@ import { Encoder } from './encoder.js';
 import { Display } from './display.js';
 import { PlayPanel } from './playPanel.js';
 import { MAX_SAMPLE_SECONDS } from '../audio.js';
+import { MidiPanel, paramLabel } from './midiPanel.js';
 
 const PEAKS_INTERVAL_MS = 200;
 const MODE_NAMES = ['NASTRO', 'POLY', 'SLICE'];
@@ -25,10 +26,13 @@ const KEY_TO_OFFSET = {
 };
 
 export class App {
-  constructor(root, store, audio) {
+  constructor(root, store, audio, midi) {
     this.root = root;
     this.store = store;
     this.audio = audio;
+    this.midi = midi;
+    this.learning = false; // MIDI learn: tocca un parametro, poi muovi un CC
+    this.learnTarget = null;
     this.track = 0;
     this.page = 'sorgente';
     this.banks = {}; // banco di encoder scelto per pagina (0 = A)
@@ -58,6 +62,7 @@ export class App {
         <nav class="tracks" role="tablist" aria-label="Tracce"></nav>
         <div class="status">
           <label class="bpm">BPM <input type="number" min="40" max="240" step="0.1" inputmode="decimal" /></label>
+          <button class="midi-btn" title="MIDI: dispositivi, clock, learn (M)">MIDI</button>
           <span class="cpu" title="Carico del worklet audio">DSP —</span>
         </div>
       </header>
@@ -85,7 +90,7 @@ export class App {
       <section class="mixrow hidden"></section>
       <div class="overlay start-overlay">
         <button class="start-btn">TOCCA PER AVVIARE L'AUDIO</button>
-        <p class="hint">1–4 tracce · Shift+1–7 o [ ] pagine · spazio play/stop · R rec · L carica · Q quant · I mic · B banco encoder<br>
+        <p class="hint">1–4 tracce · Shift+1–7 o [ ] pagine · spazio play/stop · R rec · L carica · Q quant · I mic · B banco encoder · M MIDI<br>
         In Poly/Slice: A W S E D F T G Y H U J K suonano, Z/X cambiano ottava o banco.</p>
       </div>
       <div class="overlay resume-overlay hidden"><button class="resume-btn">AUDIO SOSPESO — TOCCA PER RIPRENDERE</button></div>
@@ -139,7 +144,7 @@ export class App {
       this.$pages.appendChild(b);
     });
     for (let i = 0; i < 8; i++) {
-      const e = new Encoder(this.store, (p) => this.assignTo(p));
+      const e = new Encoder(this.store, (p) => this.setLearnTarget(p) || this.assignTo(p));
       this.encoders.push(e);
       this.$enc.appendChild(e.el);
     }
@@ -171,6 +176,7 @@ export class App {
       const b = e.target.closest('button');
       if (!b) return;
       const i = trackParamIndex(Number(b.dataset.t), b.dataset.k);
+      if (this.setLearnTarget(PARAMS[i])) return;
       this.store.set(i, this.store.get(i) >= 0.5 ? 0 : 1);
     });
 
@@ -186,6 +192,7 @@ export class App {
       }
       if (b.dataset.assign !== undefined) { this.setAssigning(!this.assigning); return; }
       const i = trackParamIndex(this.track, b.dataset.k);
+      if (this.setLearnTarget(PARAMS[i])) return;
       this.store.set(i, this.store.get(i) >= 0.5 ? 0 : 1);
     });
 
@@ -206,6 +213,8 @@ export class App {
       this.$bpm.value = this.store.get(bpmIdx).toFixed(1);
     });
 
+    this.setupMidi();
+
     $('.start-btn').addEventListener('click', () => this.startAudio());
     $('.resume-btn').addEventListener('click', () => this.audio.resume());
 
@@ -217,11 +226,102 @@ export class App {
     try {
       await this.audio.start();
       this.root.querySelector('.start-overlay').classList.add('hidden');
+      this.midi.applyClockSource(); // il worklet nasce con il clock interno
       const mode = this.audio.shared ? 'SharedArrayBuffer' : 'messaggi';
       this.toast(`Audio avviato · ${this.audio.sampleRate} Hz · parametri via ${mode}`);
     } catch (err) {
       console.error(err);
       this.toast(`Impossibile avviare l'audio: ${err.message}`);
+    }
+  }
+
+  // ——— MIDI ———
+
+  setupMidi() {
+    const midi = this.midi;
+    this.$midiBtn = this.root.querySelector('.midi-btn');
+    this.midiPanel = new MidiPanel(midi, {
+      onLearn: () => this.setLearning(true),
+      onClose: () => {},
+    });
+    this.root.appendChild(this.midiPanel.el);
+    this.$midiBtn.addEventListener('click', () => {
+      if (this.learning) { this.setLearning(false); return; }
+      this.midiPanel.show();
+    });
+    midi.getTrack = () => this.track;
+    midi.onNote = (track, note, vel, on) => {
+      if (on) this.ensureAudio().then(() => this.audio.note(track, note, vel, true));
+      else this.audio.note(track, note, 0, false);
+      if (track === this.track) this.play.flash(note, on);
+    };
+    midi.onLearn = (ch, cc) => this.learnCc(ch, cc);
+    midi.onChange = () => {
+      if (this.midiPanel.visible) this.midiPanel.refresh();
+      this.refreshMidi();
+    };
+    if (midi.supported && midi.settings.enabled) midi.enable(); // permesso già concesso: nessuna richiesta
+    this.refreshMidi();
+  }
+
+  setLearning(on) {
+    if (on && !this.midi.ready) {
+      this.toast(this.midi.supported ? 'Attiva prima il MIDI dal pannello MIDI' : 'MIDI non disponibile in questo browser');
+      return;
+    }
+    if (on && this.assigning) this.setAssigning(false);
+    this.learning = on;
+    this.learnTarget = null;
+    this.root.classList.toggle('learning', on);
+    this.refreshMidi();
+    if (on) this.toast('LEARN: tocca un encoder o un pulsante, poi muovi un controllo MIDI · Esc o LEARN per uscire');
+  }
+
+  /** In LEARN il tocco sceglie il parametro invece di cambiarlo. Restituisce true se intercettato. */
+  setLearnTarget(p) {
+    if (!this.learning || !p) return false;
+    this.learnTarget = p;
+    this.refreshMidi();
+    const cc = this.midi.map.ccOf(p.index);
+    this.toast(`${paramLabel(p)}: muovi un controllo MIDI${cc ? ` (ora CC ${cc.cc}, canale ${cc.ch + 1})` : ''}`);
+    return true;
+  }
+
+  learnCc(ch, cc) {
+    if (!this.learning) return false;
+    const p = this.learnTarget;
+    if (!p) {
+      const now = performance.now();
+      if (now - (this.lastLearnHint || 0) > 2000) {
+        this.lastLearnHint = now;
+        this.toast(`CC ${cc} ricevuto: tocca prima il parametro da controllare`);
+      }
+      return true;
+    }
+    this.midi.learn(ch, cc, p.index);
+    this.learnTarget = null;
+    this.refreshMidi();
+    this.toast(`CC ${cc} · canale ${ch + 1} → ${paramLabel(p)}`);
+    return true;
+  }
+
+  refreshMidi() {
+    const midi = this.midi;
+    this.$midiBtn.textContent = this.learning ? 'LEARN' : 'MIDI';
+    this.$midiBtn.classList.toggle('on', this.learning);
+    this.$midiBtn.classList.toggle('unsupported', !midi.supported);
+    const ext = midi.clockExternal;
+    this.$bpm.disabled = ext;
+    this.$bpm.title = ext ? 'Tempo dal clock MIDI esterno' : '';
+    const target = this.learnTarget ? this.learnTarget.index : -1;
+    for (const e of this.encoders) {
+      const cc = e.param ? midi.map.ccOf(e.param.index) : null;
+      e.setCc(cc ? `CC${cc.cc}` : '');
+      e.el.classList.toggle('learn-target', !!e.param && e.param.index === target);
+    }
+    for (const b of this.root.querySelectorAll('.page-row button[data-k], .mixrow button[data-k]')) {
+      const t = b.dataset.t !== undefined ? Number(b.dataset.t) : this.track;
+      b.classList.toggle('learn-target', target >= 0 && trackParamIndex(t, b.dataset.k) === target);
     }
   }
 
@@ -342,6 +442,7 @@ export class App {
     }
     row.classList.toggle('hidden', row.children.length === 0);
     this.refreshPageRow();
+    if (this.$midiBtn) this.refreshMidi();
   }
 
   refreshPageRow() {
@@ -360,6 +461,7 @@ export class App {
   }
 
   setAssigning(on) {
+    if (on && this.learning) this.setLearning(false);
     this.assigning = on;
     this.root.classList.toggle('assigning', on);
     this.refreshPageRow();
@@ -439,6 +541,7 @@ export class App {
       // Nella pagina MIX l'etichetta dice di quale traccia è il parametro.
       e.bind(p, p && this.page === 'mix' ? `${p.short} ${p.track + 1}` : undefined);
     });
+    if (this.$midiBtn) this.refreshMidi();
   }
 
   refreshSourceRow() {
@@ -600,7 +703,7 @@ export class App {
 
   bindKeys() {
     window.addEventListener('keydown', (e) => {
-      if (e.target instanceof HTMLInputElement) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const mode = this.sourceMode();
 
@@ -645,7 +748,13 @@ export class App {
         case 'BracketLeft': this.stepPage(-1); break;
         case 'BracketRight': this.stepPage(1); break;
         case 'KeyB': this.setBank((this.banks[this.page] || 0) + 1); break;
-        case 'Escape': if (this.assigning) this.setAssigning(false); else return; break;
+        case 'KeyM': if (this.midiPanel.visible) this.midiPanel.hide(); else this.midiPanel.show(); break;
+        case 'Escape':
+          if (this.midiPanel.visible) this.midiPanel.hide();
+          else if (this.learning) this.setLearning(false);
+          else if (this.assigning) this.setAssigning(false);
+          else return;
+          break;
         default: return;
       }
       e.preventDefault();
@@ -704,6 +813,7 @@ export class App {
       this.$cpu.textContent = `DSP ${cpu.toFixed(1)}% · ${Math.round(this.audio.latencyMs)} ms`;
       this.$cpu.classList.toggle('warn', cpu > 60);
     }
+    if (this.midiPanel.visible && this.midi.clockExternal) this.midiPanel.refreshClockState();
     // Anelli di modulazione sugli encoder
     for (const e of this.encoders) e.setMod(this.audio.ctx ? this.modOffsetOf(e.param) : 0);
 

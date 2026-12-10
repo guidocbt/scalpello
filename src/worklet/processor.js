@@ -6,7 +6,8 @@ import {
   GLOBAL_COUNT, TRACK_PARAM_COUNT, TARGET_OF_LOCAL, modTargetTable,
 } from '../params.js';
 import { NUM_MOD_SLOTS } from '../dsp/modulators.js';
-import { TELE, TELE_SIZE, trackTele } from '../telemetry.js';
+import { TELE, TELE_SIZE, trackTele, BEAT_WRAP, FRAME_WRAP } from '../telemetry.js';
+import { CLOCK_SOURCE } from '../dsp/clock.js';
 import { PEAK_BIN_SHIFT } from '../dsp/sampleBuffer.js';
 import { NUM_VOICES } from '../dsp/sampler.js';
 import { MAX_GRAINS, GRAIN_PEAK_BINS } from '../dsp/grains.js';
@@ -78,6 +79,19 @@ class ScalpelloProcessor extends AudioWorkletProcessor {
         if (msg.on) this.engine.noteOn(msg.track, msg.note, msg.vel);
         else this.engine.noteOff(msg.track, msg.note);
         break;
+      case 'clock': {
+        const c = this.engine.clock;
+        switch (msg.op) {
+          case 'source': c.setSource(msg.value ? CLOCK_SOURCE.EXTERNAL : CLOCK_SOURCE.INTERNAL); break;
+          case 'tick': for (let i = 0; i < (msg.count || 1); i++) c.tick(); break;
+          case 'start': c.start(); break;
+          case 'stop': c.stop(); break;
+          case 'continue': c.continue(); break;
+          case 'spp': c.songPosition(msg.value); break;
+          default: break;
+        }
+        break;
+      }
       case 'load':
         // I Float32Array arrivano trasferiti: il motore li copia a pezzi nel proprio buffer.
         this.engine.loadSample(msg.track, msg.L, msg.R, msg.length);
@@ -114,14 +128,18 @@ class ScalpelloProcessor extends AudioWorkletProcessor {
     this.tele[idx] = v > old ? v : old;
   }
 
-  writeTelemetry() {
+  writeTelemetry(n) {
     const e = this.engine;
+    const c = e.clock;
     // I dati dei grani (≈ 450 valori per traccia) bastano a ~60 Hz: uno ogni 6 blocchi.
     this.grainTeleCounter = (this.grainTeleCounter + 1) % 6;
     const tele = this.tele;
     this.decay(TELE.MASTER_L, e.masterPeakL);
     this.decay(TELE.MASTER_R, e.masterPeakR);
     tele[TELE.LIMITER_GAIN] = e.limiter.minGain;
+    tele[TELE.BEAT] = c.beatPos % BEAT_WRAP;
+    tele[TELE.CLOCK_FRAME] = (currentFrame + n) % FRAME_WRAP;
+    tele[TELE.CLOCK_RUN] = c.source === CLOCK_SOURCE.INTERNAL || (c.running && c.synced) ? 1 : 0;
     for (let t = 0; t < e.numTracks; t++) {
       const tr = e.tracks[t];
       const tape = tr.tape;
@@ -200,7 +218,7 @@ class ScalpelloProcessor extends AudioWorkletProcessor {
       }
     }
 
-    this.writeTelemetry();
+    this.writeTelemetry(n);
 
     this.busyMs += now() - t0;
     if (++this.cpuBlocks >= this.cpuWindowBlocks) {

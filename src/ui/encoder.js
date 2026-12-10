@@ -43,11 +43,13 @@ export class Encoder {
         <path class="enc-arc"/>
         <line class="enc-ptr" x1="50" y1="50" x2="50" y2="18"/>
       </svg>
+      <span class="enc-cc"></span>
       <div class="enc-name"></div>
       <div class="enc-value"><span class="enc-num"></span><span class="enc-unit"></span></div>`;
     this.$arc = this.el.querySelector('.enc-arc');
     this.$mod = this.el.querySelector('.enc-mod');
     this.$ptr = this.el.querySelector('.enc-ptr');
+    this.$cc = this.el.querySelector('.enc-cc');
     this.$name = this.el.querySelector('.enc-name');
     this.$num = this.el.querySelector('.enc-num');
     this.$unit = this.el.querySelector('.enc-unit');
@@ -89,6 +91,11 @@ export class Encoder {
     this.$unit.textContent = f.unit;
     this.el.classList.toggle('on', p.unit === 'switch' && v >= 0.5);
     this._drawMod(n);
+  }
+
+  /** Etichetta del CC MIDI associato ('' = nessuno). */
+  setCc(text) {
+    if (this.$cc.textContent !== text) this.$cc.textContent = text;
   }
 
   /** Scostamento normalizzato dovuto alla modulazione (0 = nessuna). */

@@ -101,6 +101,11 @@ export class AudioBridge {
     if (this.node) this.node.port.postMessage({ type: 'cmd', track, cmd });
   }
 
+  /** Eventi del clock MIDI verso il motore: source, tick, start, stop, continue, spp. */
+  clock(op, value = 0) {
+    if (this.node) this.node.port.postMessage({ type: 'clock', op, value });
+  }
+
   note(track, note, vel, on) {
     if (this.node) this.node.port.postMessage({ type: 'note', track, note, vel, on });
   }

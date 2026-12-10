@@ -123,6 +123,12 @@ export class Modulator {
     if (this.type === MOD_TYPE.ENV && !this.follow && this.gates === 0 && this.envStage !== 0) this.envStage = 3;
   }
 
+  /** Il clock del motore è tornato indietro (Start, Song Position): riparte dalla posizione 0. */
+  clockReset() {
+    this.trigBeat = 0;
+    this.lastCycle = -1;
+  }
+
   allNotesOff() {
     this.gates = 0;
     if (this.type === MOD_TYPE.ENV && !this.follow && this.envStage !== 0) this.envStage = 3;

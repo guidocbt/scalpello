@@ -6,6 +6,7 @@ import { Smoother } from './smoother.js';
 import { Track, LEVEL_FLOOR_DB, SOURCE_INPUT } from './track.js';
 import { Limiter } from './limiter.js';
 import { emptyTargetTable } from './modMatrix.js';
+import { Clock } from './clock.js';
 
 export const ENGINE_PARAM = Object.freeze({
   BPM: 0,
@@ -25,7 +26,8 @@ export class Engine {
     this.limiter = new Limiter();
     this.sMaster = new Smoother(1);
     this.bpm = 120;
-    this.beatPos = 0; // clock interno in quarti, base dei modulatori sincronizzati
+    this.clock = new Clock(); // in quarti: base dei modulatori sincronizzati, interno o MIDI
+    this.clockResets = 0;
     this.maxBlockSize = 0;
     this.mixL = null; this.mixR = null;
     this.tmpL = null; this.tmpR = null;
@@ -95,17 +97,26 @@ export class Engine {
     if (track >= 0 && track < this.numTracks) this.tracks[track].beginLoad(L, R, length);
   }
 
+  get beatPos() {
+    return this.clock.beatPos;
+  }
+
   // n ≤ maxBlockSize. Ogni traccia legge l'ingresso dal vivo oppure il master del blocco
   // precedente (ricampionamento: un blocco di ritardo, nessun anello istantaneo).
   process(inL, inR, outL, outR, n) {
     const mixL = this.mixL, mixR = this.mixR, tmpL = this.tmpL, tmpR = this.tmpR;
+    const clock = this.clock;
+    if (clock.resetCount !== this.clockResets) {
+      this.clockResets = clock.resetCount;
+      for (let t = 0; t < this.numTracks; t++) this.tracks[t].mods.clockReset();
+    }
     for (let i = 0; i < n; i++) { mixL[i] = 0; mixR[i] = 0; }
     let anySolo = false;
     for (let t = 0; t < this.numTracks; t++) if (this.tracks[t].solo) anySolo = true;
     for (let t = 0; t < this.numTracks; t++) {
       const tr = this.tracks[t];
       tr.setSoloSilenced(anySolo && !tr.solo);
-      tr.beatPos = this.beatPos;
+      tr.beatPos = clock.beatPos;
       const fromMaster = tr.input === SOURCE_INPUT.MASTER;
       tr.process(fromMaster ? this.fbL : inL, fromMaster ? this.fbR : inR, tmpL, tmpR, n);
       for (let i = 0; i < n; i++) { mixL[i] += tmpL[i]; mixR[i] += tmpR[i]; }
@@ -123,8 +134,7 @@ export class Engine {
       if (al > pL) pL = al;
       if (ar > pR) pR = ar;
     }
-    this.beatPos += n * this.bpm / (60 * this.sampleRate);
-    if (this.beatPos > 1e9) this.beatPos -= 1e9;
+    clock.advance(n, this.sampleRate, this.bpm);
     this.masterPeakL = pL;
     this.masterPeakR = pR;
     const fbL = this.fbL, fbR = this.fbR;
