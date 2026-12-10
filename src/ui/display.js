@@ -17,27 +17,29 @@ const STATE_LABEL = {
 };
 const MODE_LABEL = ['NASTRO', 'POLY', 'SLICE'];
 
+// Palette a tre grigi (#212529, #CED4DA, #F8F9FA) più trasparenze; colori solo per i segnali
+// con un significato: registrazione, modulazione, meter.
 const C = {
-  bg: '#0d0e0c',
-  grid: '#1f211c',
-  wave: '#d9d3c3',
-  waveDim: '#55524a',
-  loop: 'rgba(232, 120, 58, 0.10)',
-  loopEdge: '#e8783a',
-  xfade: 'rgba(232, 120, 58, 0.28)',
-  slice: 'rgba(236, 230, 214, 0.35)',
-  sliceHit: 'rgba(232, 120, 58, 0.30)',
-  head: '#f4efe2',
-  voice: '#f6a46b',
+  bg: '#212529',
+  grid: '#33383d',
+  wave: '#CED4DA',
+  waveDim: '#5c6268',
+  loop: 'rgba(248, 249, 250, 0.07)',
+  loopEdge: '#F8F9FA',
+  xfade: 'rgba(248, 249, 250, 0.20)',
+  slice: 'rgba(206, 212, 218, 0.35)',
+  sliceHit: 'rgba(248, 249, 250, 0.22)',
+  head: '#F8F9FA',
+  voice: '#F8F9FA',
   rec: '#ff3b2f',
-  text: '#d9d3c3',
-  dim: '#8a8577',
+  text: '#F8F9FA',
+  dim: '#CED4DA',
   meterLow: '#8fbf5a',
   meterMid: '#e5c14a',
   meterHigh: '#ff3b2f',
-  grain: '#f6a46b',
+  grain: '#F8F9FA',
   grainRev: '#5fd0c0',
-  band: 'rgba(232, 120, 58, 0.12)',
+  band: 'rgba(248, 249, 250, 0.08)',
   frozen: 'rgba(95, 208, 192, 0.10)',
 };
 
@@ -151,7 +153,7 @@ export class Display {
     const txt = `GR −${gr.toFixed(1)} dB`;
     // Fondo dietro al testo: resta leggibile sopra la forma d'onda
     const tw = g.measureText(txt).width;
-    g.fillStyle = 'rgba(13, 14, 12, 0.8)';
+    g.fillStyle = 'rgba(33, 37, 41, 0.85)';
     g.fillRect(x - tw - 10, top - 2, tw + 8, 15);
     g.fillStyle = gr > 0.05 ? C.grainRev : C.dim;
     g.fillText(txt, x - tw - 6, top);

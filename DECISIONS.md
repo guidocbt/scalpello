@@ -138,3 +138,9 @@ Scelte non definite dalle specifiche: si è presa l'opzione più semplice e port
 - **Tastiera del computer** in Poly e Slice: A W S E D F T G Y H U J K O L P ; suonano (layout da pianoforte); Z e X cambiano ottava o banco. In queste modalità L suona una nota: per caricare un file usa il pulsante CARICA. In NASTRO, L apre il caricamento.
 - **Telefono** (larghezza ≤ 520 px): sulla pagina SORGENTE, in Poly e Slice, il pannello di esecuzione **sostituisce** gli encoder (interruttore PAD/KNOB). Altrimenti finirebbe sotto lo schermo. Si attiva da solo quando scegli Poly o Slice. I pad hanno un'altezza calcolata perché le 4 righe stiano nello schermo, verificato su iPhone 15 e iPhone SE in emulazione.
 - **Toast** trasparente al tocco: copriva la tastiera dopo ogni caricamento (bug trovato in prova).
+
+## UI: palette
+
+- Base a tre grigi scelta dall'utente: `#212529` (fondo), `#CED4DA` (testo secondario, forma d'onda), `#F8F9FA` (testo, stati attivi). Pannelli e linee sono miscele di fondo + `#CED4DA` (6 %, 12 %, 25 %).
+- Gli stati attivi sono invertiti (fondo chiaro, testo scuro): con soli grigi un bordo colorato non basta a distinguere acceso da spento.
+- Restano tre colori funzionali: rosso per REC/mute, verde acqua per la modulazione (archi, ASSEGNA, tracce MOD), verde/giallo/rosso per i meter. Senza di essi registrazione, modulazione e clip non si distinguerebbero a colpo d'occhio.

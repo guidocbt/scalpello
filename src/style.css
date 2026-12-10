@@ -1,14 +1,16 @@
-/* SCALPELLO — tema scuro "pietra e rame", alto contrasto per uso dal vivo. */
+/* SCALPELLO — tema scuro a tre grigi (#212529, #CED4DA, #F8F9FA), alto contrasto per uso dal vivo.
+   Pannelli e linee sono miscele dei tre; restano colorati solo i segnali con un significato:
+   registrazione/mute (rosso), modulazione (verde acqua), meter. */
 :root {
-  --bg: #0d0e0c;
-  --panel: #161814;
-  --panel-2: #1d201b;
-  --line: #2b2e27;
-  --text: #ece6d6;
-  --dim: #8a8577;
-  --accent: #e8783a; /* rame */
-  --accent-2: #f6a46b;
-  --mod: #5fd0c0; /* riservato alla modulazione (fase 5) */
+  --bg: #212529;
+  --panel: #2a2f34; /* #212529 + 6 % di #CED4DA */
+  --panel-2: #33383d; /* #212529 + 12 % */
+  --line: #4a5056; /* #212529 + 25 % */
+  --text: #F8F9FA;
+  --dim: #CED4DA;
+  --accent: #F8F9FA; /* stato attivo: invertito */
+  --accent-2: #CED4DA;
+  --mod: #5fd0c0; /* modulazione */
   --rec: #ff3b2f;
   --ok: #8fbf5a;
   --radius: 10px;
@@ -78,7 +80,7 @@ button { font: inherit; color: inherit; }
 .transport button:active { transform: translateY(1px); }
 .transport .t-rec.on { background: var(--rec); border-color: var(--rec); color: #fff; }
 .transport .t-play.on { background: var(--text); color: var(--bg); }
-.transport .toggle.on { border-color: var(--accent); color: var(--accent-2); box-shadow: inset 0 0 0 1px var(--accent); }
+.transport .toggle.on { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 
 /* Riga sorgente: modalità, ingresso, quantizzazione */
 .source-row { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -88,9 +90,9 @@ button { font: inherit; color: inherit; }
   letter-spacing: 0.08em; font-size: 12px; cursor: pointer; touch-action: manipulation;
 }
 .seg button + button { border-left: 1px solid var(--line); }
-.seg button.on { background: var(--accent); color: #140b05; }
+.seg button.on { background: var(--accent); color: #212529; }
 .source-row > button { border: 1px solid var(--line); border-radius: var(--radius); }
-.source-row > button.on { border-color: var(--accent); color: var(--accent-2); box-shadow: inset 0 0 0 1px var(--accent); }
+.source-row > button.on { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 .modes { flex: 1 1 auto; }
 .view-toggle { display: none; }
 .modes button { flex: 1; }
@@ -99,7 +101,7 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 /* Mixer: mute/solo */
 .page-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .page-row > button { border: 1px solid var(--line); border-radius: var(--radius); }
-.page-row > button.on { border-color: var(--accent); color: var(--accent-2); box-shadow: inset 0 0 0 1px var(--accent); }
+.page-row > button.on { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 .page-row .banks { margin-left: auto; }
 .page-row .assign.on { border-color: var(--mod); color: var(--mod); box-shadow: inset 0 0 0 1px var(--mod); }
 #app.assigning .enc:not(.empty) { outline: 1px dashed var(--mod); outline-offset: -3px; cursor: copy; }
@@ -112,7 +114,7 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
   font-weight: 900; cursor: pointer; touch-action: manipulation;
 }
 .mixcell button[data-k="track.mute"].on { background: var(--rec); border-color: var(--rec); color: #fff; }
-.mixcell button[data-k="track.solo"].on { background: var(--accent-2); border-color: var(--accent-2); color: #140b05; }
+.mixcell button[data-k="track.solo"].on { background: var(--accent-2); border-color: var(--accent-2); color: #212529; }
 
 /* Pannello di esecuzione: tastiera (Poly) e pad (Slice) */
 .play { display: flex; flex-direction: column; gap: 6px; touch-action: none; }
@@ -126,13 +128,13 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 .keys { --kw: calc(100% / var(--white)); --bw: calc(var(--kw) * 0.62); position: relative; display: flex; height: 120px; }
 .key { border: 0; padding: 0; cursor: pointer; touch-action: none; }
 .key.white {
-  flex: 1; background: var(--text); color: var(--bg); border-right: 1px solid #b9b2a2;
+  flex: 1; background: var(--text); color: var(--bg); border-right: 1px solid #CED4DA;
   display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px;
   font-size: 10px; font-weight: 800; border-radius: 0 0 6px 6px;
 }
 .key.black {
-  position: absolute; top: 0; width: var(--bw); height: 62%; background: #23251f;
-  border: 1px solid #000; border-radius: 0 0 5px 5px; z-index: 1;
+  position: absolute; top: 0; width: var(--bw); height: 62%; background: #212529;
+  border: 1px solid #212529; border-radius: 0 0 5px 5px; z-index: 1;
 }
 .key.white.down { background: var(--accent-2); }
 .key.black.down { background: var(--accent); }
@@ -143,12 +145,12 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
   display: flex; align-items: flex-start; justify-content: flex-start; padding: 6px 8px;
 }
 .pad.last { border-color: var(--accent); color: var(--accent-2); }
-.pad.down { background: var(--accent); color: #140b05; }
+.pad.down { background: var(--accent); color: #212529; }
 .pad.off { opacity: 0.2; }
 
 .drop-hint {
   position: fixed; inset: 12px; border: 3px dashed var(--accent); border-radius: 18px; z-index: 30;
-  display: flex; align-items: center; justify-content: center; background: rgba(13, 14, 12, 0.85);
+  display: flex; align-items: center; justify-content: center; background: rgba(33, 37, 41, 0.85);
   font-weight: 900; letter-spacing: 0.08em; pointer-events: none;
 }
 
@@ -179,12 +181,12 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 
 /* Overlay */
 .overlay {
-  position: fixed; inset: 0; background: rgba(13, 14, 12, 0.94);
+  position: fixed; inset: 0; background: rgba(33, 37, 41, 0.94);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; z-index: 10; padding: 24px;
 }
 .overlay.hidden, .toast.hidden { display: none; }
 .start-btn, .resume-btn {
-  background: var(--accent); color: #140b05; border: 0; border-radius: 14px;
+  background: var(--accent); color: #212529; border: 0; border-radius: 14px;
   padding: 22px 30px; font-size: 18px; font-weight: 900; letter-spacing: 0.1em; cursor: pointer;
 }
 .hint { color: var(--dim); font-size: 13px; text-align: center; max-width: 520px; line-height: 1.5; }
@@ -218,7 +220,7 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
   .source-row { flex-wrap: nowrap; gap: 5px; }
   .page-row { gap: 5px; }
   .seg button, .source-row > button, .page-row > button { height: 36px; padding: 0 7px; font-size: 10.5px; letter-spacing: 0.04em; }
-  .view-toggle:not(.hidden) { display: block; background: var(--accent-2) !important; color: #140b05; border-color: var(--accent-2) !important; }
+  .view-toggle:not(.hidden) { display: block; background: var(--accent-2) !important; color: #212529; border-color: var(--accent-2) !important; }
   /* Sulla pagina SORGENTE, in Poly/Slice: pad oppure encoder, uno alla volta */
   #app.on-source.phone-play .encoders { display: none; }
   #app.on-source.phone-play .page-row { display: none; }
