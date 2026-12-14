@@ -26,7 +26,8 @@ const C = {
   waveDim: '#5c6268',
   loop: 'rgba(248, 249, 250, 0.07)',
   loopEdge: '#F8F9FA',
-  xfade: 'rgba(248, 249, 250, 0.20)',
+  xfade: 'rgba(33, 37, 41, 0.55)', // scurisce la forma d'onda nella zona di crossfade
+  xfadeRamp: '#F8F9FA',
   slice: 'rgba(206, 212, 218, 0.35)',
   sliceHit: 'rgba(248, 249, 250, 0.22)',
   head: '#F8F9FA',
@@ -244,12 +245,6 @@ export class Display {
       if (showRegion) {
         g.fillStyle = C.loop;
         g.fillRect(sx(start), y0, sx(start + len) - sx(start), h);
-        if (mode === 0) {
-          const xf = f(TELE.T_XFADE);
-          g.fillStyle = C.xfade;
-          g.fillRect(sx(start + len - xf), y0, Math.max(1, sx(start + len) - sx(start + len - xf)), h);
-          g.fillRect(sx(start), y0, Math.max(1, sx(start + xf) - sx(start)), h);
-        }
       }
 
       // Fetta suonata per ultima
@@ -294,14 +289,40 @@ export class Display {
       }
 
       if (showRegion) {
-        g.fillStyle = C.loopEdge;
-        g.fillRect(sx(start) - 1, y0, 2, h);
-        g.fillRect(sx(start + len) - 1, y0, 2, h);
+        const xa = sx(start), xb = sx(start + len);
+        if (mode === 0) {
+          // Crossfade: zone scurite con una rampa (dissolvenza in entrata all'inizio, in uscita
+          // alla fine). Larghe almeno 8 px: in scala, 10 ms su un campione lungo sarebbero invisibili.
+          const xf = f(TELE.T_XFADE);
+          const span = Math.min(xb - xa, Math.max(8, sx(start + xf) - xa));
+          g.fillStyle = C.xfade;
+          g.fillRect(xa, y0, span, h);
+          g.fillRect(xb - span, y0, span, h);
+          g.strokeStyle = C.xfadeRamp;
+          g.lineWidth = 1.5;
+          g.beginPath();
+          g.moveTo(xa, y0 + h); g.lineTo(xa + span, y0); // entrata
+          g.moveTo(xb - span, y0); g.lineTo(xb, y0 + h); // uscita
+          g.stroke();
+        }
+        // Bordi del loop come parentesi [ ], così non si confondono con la testina.
+        g.fillStyle = C.dim;
+        g.fillRect(xa - 1, y0, 2, h);
+        g.fillRect(xa - 1, y0, 7, 2);
+        g.fillRect(xa - 1, y0 + h - 2, 7, 2);
+        g.fillRect(xb - 1, y0, 2, h);
+        g.fillRect(xb - 6, y0, 7, 2);
+        g.fillRect(xb - 6, y0 + h - 2, 7, 2);
       }
 
       if (mode === 0 && (state === TAPE_STATE.PLAYING || state === TAPE_STATE.OVERDUB)) {
+        // Testina: linea piena con un triangolo in alto.
+        const x = sx(f(TELE.T_PLAYHEAD));
         g.fillStyle = state === TAPE_STATE.OVERDUB ? C.rec : C.head;
-        g.fillRect(sx(f(TELE.T_PLAYHEAD)) - 1, y0, 2, h);
+        g.fillRect(x - 1, y0, 2, h);
+        g.beginPath();
+        g.moveTo(x - 6, y0); g.lineTo(x + 6, y0); g.lineTo(x, y0 + 9);
+        g.fill();
       }
       if (recording) {
         g.fillStyle = C.rec;
