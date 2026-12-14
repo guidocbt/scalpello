@@ -577,6 +577,7 @@ export class App {
       this.$bpm.value = this.store.get(i).toFixed(1);
     }
     const t = this.track;
+    if (i === trackParamIndex(t, 'tape.xfade')) this.display.showSeam();
     if (i === trackParamIndex(t, 'source.mode')) {
       this.releaseKeys();
       this.refreshSourceRow();

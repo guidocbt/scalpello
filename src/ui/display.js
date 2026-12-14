@@ -57,6 +57,7 @@ export class Display {
     this.peaks = null;
     this.slices = null;
     this.w = 0; this.h = 0; this.dpr = 1;
+    this.seamUntil = 0; // fino a quando mostrare l'ingrandimento della giunzione del loop
     const ro = new ResizeObserver(() => this.resize());
     ro.observe(canvas);
     this.resize();
@@ -69,6 +70,11 @@ export class Display {
     this.h = Math.max(1, Math.round(r.height));
     this.canvas.width = Math.round(this.w * this.dpr);
     this.canvas.height = Math.round(this.h * this.dpr);
+  }
+
+  /** Mostra per qualche istante l'ingrandimento della giunzione (mentre si muove XFADE). */
+  showSeam(ms = 1500) {
+    this.seamUntil = performance.now() + ms;
   }
 
   setPeaks(peaks, recLen, slices) {
@@ -357,6 +363,75 @@ export class Display {
       g.fillText('REC per registrare · CARICA per un file', x0 + w / 2, mid + 10);
       g.textAlign = 'left';
     }
+    const len = f(TELE.T_LOOP_LEN);
+    if (mode === 0 && !recording && recLen > 1 && len > 0 && performance.now() < this.seamUntil) {
+      this._drawSeam(g, x0, y0, w, h, recLen, f(TELE.T_LOOP_START), len, f(TELE.T_XFADE), tele[TELE.SAMPLE_RATE] || 48000);
+    }
+  }
+
+  // Giunzione del loop in scala fissa: a sinistra gli ultimi SEAM_MS prima della fine del loop
+  // (dissolvenza in uscita), a destra i primi SEAM_MS dopo l'inizio (dissolvenza in entrata).
+  // In scala con tutto il campione un crossfade di 250 ms su un file lungo sarebbe invisibile.
+  _drawSeam(g, x0, y0, w, h, recLen, start, len, xf, sr) {
+    const SEAM_MS = 300;
+    const iw = Math.min(260, Math.round(w * 0.62));
+    const ih = Math.round(h * 0.62);
+    const ix = Math.round(x0 + (w - iw) / 2);
+    const iy = Math.round(y0 + h - ih - 8);
+    g.fillStyle = C.bg;
+    g.fillRect(ix, iy, iw, ih);
+    g.strokeStyle = C.dim;
+    g.lineWidth = 1;
+    g.strokeRect(ix + 0.5, iy + 0.5, iw - 1, ih - 1);
+
+    const half = iw / 2;
+    const cx = ix + half;
+    const win = SEAM_MS * 0.001 * sr; // campioni per metà riquadro
+    const top = iy + 22, bh = ih - 28, mid = top + bh / 2, amp = bh * 0.46;
+    const peaks = this.peaks;
+    if (peaks) {
+      const bin = 1 << PEAK_BIN_SHIFT;
+      const end = start + len;
+      const draw = (px, s0, s1) => {
+        if (s1 <= 0 || s0 >= recLen) return;
+        const a = Math.max(0, Math.floor(s0 / bin));
+        let b = Math.floor(s1 / bin);
+        if (b <= a) b = a + 1;
+        let m = 0;
+        for (let k = a; k < b && k < peaks.length; k++) if (peaks[k] > m) m = peaks[k];
+        const s = Math.min(1, Math.sqrt(m)) * amp;
+        g.fillRect(px, mid - s, 1, Math.max(1, 2 * s));
+      };
+      g.fillStyle = C.wave;
+      for (let p = 0; p < half; p++) {
+        const sL = end - win + (p / half) * win; // prima della fine del loop
+        draw(ix + p, sL, sL + win / half);
+        const sR = start + (p / half) * win; // dopo l'inizio del loop
+        draw(cx + p, sR, sR + win / half);
+      }
+    }
+    // Zone e rampe del crossfade
+    const xpx = Math.min(half, (xf / win) * half);
+    g.fillStyle = C.xfade;
+    g.fillRect(cx - xpx, top, xpx, bh);
+    g.fillRect(cx, top, xpx, bh);
+    g.strokeStyle = C.xfadeRamp;
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(cx - xpx, top); g.lineTo(cx, top + bh); // uscita
+    g.moveTo(cx, top + bh); g.lineTo(cx + xpx, top); // entrata
+    g.stroke();
+    g.fillStyle = C.dim;
+    g.fillRect(cx - 1, top, 2, bh);
+
+    g.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    g.textBaseline = 'top';
+    g.fillStyle = C.text;
+    g.fillText(`XFADE ${Math.round(xf / sr * 1000)} ms`, ix + 6, iy + 6);
+    g.fillStyle = C.dim;
+    g.textAlign = 'right';
+    g.fillText('fine ] [ inizio', ix + iw - 6, iy + 6);
+    g.textAlign = 'left';
   }
 
   _drawMeters(g, tele, track, x0, y0, w, h) {
