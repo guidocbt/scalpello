@@ -157,3 +157,10 @@ Scelte non definite dalle specifiche: si è presa l'opzione più semplice e port
 - **MIDI learn**: associazione assoluta (canale, CC) → parametro del registro (es. T2 Cutoff, non "encoder 1 della pagina corrente"). Un CC controlla un parametro e un parametro risponde a un CC. Il valore segue la curva dell'encoder (Cutoff esponenziale), gli interruttori scattano a 64. Il valore salta subito a quello del controllo (niente soft takeover): è il comportamento più prevedibile con controller senza feedback. Durante LEARN il CC usato per associare non cambia il valore.
 - **Salvataggio**: impostazioni e associazioni stanno in localStorage, per id di parametro (t1.filter.cutoff), quindi sopravvivono a cambi di ordine del registro. Riguardano il setup (quale controller) più che il progetto; nella fase 7 andranno anche nel file di progetto.
 - **Permesso**: `requestMIDIAccess` si chiama solo dal pulsante ATTIVA MIDI; dalle aperture successive, se il permesso è già stato concesso, all'avvio della pagina.
+
+## Guasti del dispositivo audio
+- Chrome segnala con l'evento `error` dell'`AudioContext` un guasto del dispositivo di uscita (tipico con cuffie Bluetooth come le AirPods quando cambiano profilo). Da quel momento il contesto non elabora più nulla e il worklet perde il suo stato: prima di questa gestione un file caricato "spariva" senza messaggi.
+- **Riavvio automatico**: dopo 600 ms si ricreano contesto e worklet, si rispediscono i parametri e si ricaricano i file (l'ultimo `File` per traccia resta in memoria come riferimento, senza copia dei dati). Le registrazioni fatte con REC vivono solo nel worklet e vanno perse; il microfono resta spento.
+- Al massimo 3 riavvii automatici in 30 s, poi un overlay chiede un tocco: un errore a raffica indica un problema che il riavvio non risolve.
+- Dopo un guasto il contesto nuovo usa `latencyHint: 'playback'` (buffer più grande): con il Bluetooth la latenza è già alta e un buffer piccolo è un sospettato. Non verificato su AirPods reali.
+- Anche `processorerror` del worklet (eccezione nel DSP) passa dallo stesso percorso.

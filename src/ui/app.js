@@ -17,6 +17,9 @@ import { MAX_SAMPLE_SECONDS } from '../audio.js';
 import { MidiPanel, paramLabel } from './midiPanel.js';
 
 const PEAKS_INTERVAL_MS = 200;
+const AUTO_RESTART_DELAY_MS = 600;
+const AUTO_RESTART_MAX = 3; // riavvii automatici consentiti...
+const AUTO_RESTART_WINDOW_MS = 30000; // ...in questa finestra
 const MODE_NAMES = ['NASTRO', 'POLY', 'SLICE'];
 
 // Tastiera del computer come pianoforte: riga centrale = tasti bianchi, riga sopra = neri.
@@ -52,6 +55,7 @@ export class App {
       if (msg.track === this.track) this.display.setPeaks(msg.peaks, msg.recLen, msg.slices);
     };
     audio.onStateChange = (s) => this.showResume(s !== 'running');
+    audio.onError = () => this.showAudioError();
     requestAnimationFrame(() => this.frame());
   }
 
@@ -94,6 +98,11 @@ export class App {
         In Poly/Slice: A W S E D F T G Y H U J K suonano, Z/X cambiano ottava o banco.</p>
       </div>
       <div class="overlay resume-overlay hidden"><button class="resume-btn">AUDIO SOSPESO — TOCCA PER RIPRENDERE</button></div>
+      <div class="overlay error-overlay hidden">
+        <button class="restart-btn">AUDIO FERMO — TOCCA PER RIAVVIARE</button>
+        <p class="hint">Il dispositivo di uscita ha smesso di funzionare. Succede soprattutto con cuffie Bluetooth (AirPods) quando cambiano modalità, per esempio se si attiva il loro microfono.<br>
+        Il riavvio ricarica i file caricati; le registrazioni fatte con REC vanno perse.</p>
+      </div>
       <div class="drop-hint hidden">Rilascia per caricare sulla traccia</div>
       <div class="toast hidden" role="status"></div>
       <input class="file-input" type="file" accept="audio/*,.wav,.aif,.aiff,.aifc,.mp3,.m4a" hidden />
@@ -217,9 +226,47 @@ export class App {
 
     $('.start-btn').addEventListener('click', () => this.startAudio());
     $('.resume-btn').addEventListener('click', () => this.audio.resume());
+    $('.restart-btn').addEventListener('click', () => this.restartAudio());
 
     this.selectTrack(0);
     this.selectPage('sorgente');
+  }
+
+  // Con le cuffie Bluetooth il dispositivo può sparire per un attimo (cambio di profilo):
+  // si riavvia da soli, con una breve attesa perché il dispositivo si assesti. Se l'errore
+  // si ripete a raffica il riavvio automatico non serve e si chiede un tocco.
+  showAudioError() {
+    this.root.querySelector('.resume-overlay').classList.add('hidden');
+    this.releaseKeys();
+    const now = performance.now();
+    this.autoRestarts = (this.autoRestarts || []).filter((t) => now - t < AUTO_RESTART_WINDOW_MS);
+    if (this.autoRestarts.length < AUTO_RESTART_MAX) {
+      this.autoRestarts.push(now);
+      this.toast('Dispositivo audio cambiato: riavvio dell\'audio…');
+      setTimeout(() => this.restartAudio(), AUTO_RESTART_DELAY_MS);
+      return;
+    }
+    this.root.querySelector('.error-overlay').classList.remove('hidden');
+  }
+
+  async restartAudio() {
+    if (!this.audio.failed || this.restarting) return;
+    this.restarting = true;
+    this.root.querySelector('.error-overlay').classList.add('hidden');
+    try {
+      const reloaded = await this.audio.restart();
+      this.midi.applyClockSource();
+      this.$input.classList.remove('on');
+      this.lastPeaksVersion = -1;
+      const files = reloaded.length ? ` · ricaricate le tracce ${reloaded.map((t) => t + 1).join(', ')}` : '';
+      this.toast(`Audio riavviato · ${this.audio.sampleRate} Hz${files}`);
+    } catch (err) {
+      console.error(err);
+      this.toast(`Impossibile riavviare l'audio: ${err.message}`);
+      this.root.querySelector('.error-overlay').classList.remove('hidden');
+    } finally {
+      this.restarting = false;
+    }
   }
 
   async startAudio() {
@@ -326,7 +373,7 @@ export class App {
   }
 
   showResume(show) {
-    if (!this.audio.ctx) return;
+    if (!this.audio.ctx || this.audio.failed) return;
     this.root.querySelector('.resume-overlay').classList.toggle('hidden', !show);
   }
 
@@ -614,6 +661,7 @@ export class App {
         const fromMaster = this.store.get(trackParamIndex(t, 'source.input')) >= 0.5;
         const s = this.tapeState();
         const startsRecording = s === TAPE_STATE.EMPTY || (s === TAPE_STATE.STOPPED && this.sourceMode() !== SOURCE_MODE.TAPE);
+        if (startsRecording) this.audio.forgetFile(t);
         if (!fromMaster && !this.audio.input && startsRecording) {
           await this.toggleInput(true);
           if (!this.audio.input) return;
@@ -630,6 +678,7 @@ export class App {
         this.audio.command(t, TAPE_CMD.STOP);
         break;
       case 'clear':
+        this.audio.forgetFile(t);
         this.audio.command(t, TAPE_CMD.CLEAR);
         break;
       case 'quant': {
@@ -651,6 +700,11 @@ export class App {
   async loadFile(file) {
     if (!(await this.ensureAudio())) return;
     const t = this.track;
+    if (this.audio.failed) {
+      this.audio.files.set(t, file);
+      this.toast(`${file.name}: verrà caricato sulla traccia ${t + 1} al riavvio dell'audio`);
+      return;
+    }
     this.toast(`Decodifica di ${file.name}…`);
     try {
       const r = await this.audio.loadFile(t, file);

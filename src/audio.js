@@ -18,6 +18,12 @@ export class AudioBridge {
     this.shared = false;
     this.onPeaks = null;
     this.onStateChange = null;
+    this.onError = null;
+    // Motore fermo per un errore del dispositivo o del renderer: serve restart().
+    this.failed = false;
+    // Ultimo file caricato per traccia, per ricaricarlo dopo un riavvio.
+    this.files = new Map();
+    this.visibilityBound = false;
   }
 
   get running() {
@@ -25,9 +31,9 @@ export class AudioBridge {
   }
 
   // Va chiamata dentro un gestore di gesto dell'utente (requisito iOS).
-  async start() {
+  async start(latencyHint = 'interactive') {
     if (this.ctx) return this.resume();
-    const ctx = new AudioContext({ latencyHint: 'interactive' });
+    const ctx = new AudioContext({ latencyHint });
     this.ctx = ctx;
     // Su iOS il resume deve partire nello stesso gesto, prima di qualunque await.
     const resumed = ctx.resume();
@@ -60,14 +66,74 @@ export class AudioBridge {
     this.store.setPort(this.node.port);
 
     ctx.onstatechange = () => this.onStateChange && this.onStateChange(ctx.state);
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') this.resume();
-    });
+    // Chrome segnala così i guasti del dispositivo di uscita (es. cuffie Bluetooth che
+    // cambiano profilo): da quel momento il contesto non elabora più nulla.
+    ctx.addEventListener('error', (e) => this.fail(ctx, (e && e.message) || 'errore del dispositivo audio'));
+    this.node.onprocessorerror = () => this.fail(ctx, 'errore nel motore DSP');
+    if (!this.visibilityBound) {
+      this.visibilityBound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') this.resume();
+      });
+    }
     await resumed;
   }
 
+  fail(ctx, reason) {
+    if (ctx !== this.ctx || this.failed) return;
+    this.failed = true;
+    console.error(`Audio fermo: ${reason}`);
+    if (this.onError) this.onError(reason);
+  }
+
+  /**
+   * Ricrea contesto e worklet dopo un errore. Va chiamata dentro un gesto dell'utente.
+   * I parametri vengono rispediti e i file caricati ricaricati; le registrazioni
+   * (REC) vivevano solo nel worklet e vanno perse. Il microfono resta spento.
+   */
+  async restart() {
+    const old = this.ctx;
+    if (old) {
+      old.onstatechange = null;
+      this.disableInput();
+      if (this.node) {
+        this.node.port.onmessage = null;
+        this.node.onprocessorerror = null;
+        this.node.disconnect();
+      }
+      old.close().catch(() => {}); // senza await: start() deve creare il nuovo contesto nel gesto
+    }
+    this.ctx = null;
+    this.node = null;
+    this.failed = false;
+    try {
+      // Dopo un guasto del dispositivo si chiede un buffer più grande: con le cuffie
+      // Bluetooth la latenza è già alta, e un buffer piccolo può essere la causa.
+      await this.start('playback');
+    } catch (err) {
+      this.failed = true; // si potrà ritentare
+      throw err;
+    }
+    const reloaded = [];
+    for (const [track, file] of this.files) {
+      try {
+        await this.loadFile(track, file);
+        reloaded.push(track);
+      } catch (err) {
+        console.error(err);
+        this.files.delete(track);
+      }
+    }
+    return reloaded;
+  }
+
+  /** La traccia non contiene più il file caricato (cancellata o registrata da capo). */
+  forgetFile(track) {
+    this.files.delete(track);
+  }
+
   async resume() {
-    if (!this.ctx) return;
+    if (!this.ctx || this.failed) return;
     // 'interrupted' (Safari: telefonata, Siri) e 'suspended' si riprendono allo stesso modo.
     if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') {
       try { await this.ctx.resume(); } catch { /* ritenta al prossimo gesto */ }
@@ -118,6 +184,7 @@ export class AudioBridge {
       { type: 'load', track, L: r.L, R: r.R, length: r.length },
       [r.L.buffer, r.R.buffer],
     );
+    this.files.set(track, file);
     return r;
   }
 
