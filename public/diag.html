@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Scalpello · diagnostica audio</title>
+<style>
+  body { font: 14px/1.5 -apple-system, system-ui, sans-serif; background: #212529; color: #F8F9FA; margin: 0; padding: 24px; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  p { color: #CED4DA; max-width: 640px; }
+  button { font: inherit; font-weight: 700; padding: 12px 16px; margin: 4px 8px 4px 0; border-radius: 10px; border: 0; background: #F8F9FA; color: #212529; cursor: pointer; }
+  button.stop { background: #495057; color: #F8F9FA; }
+  pre { background: #343a40; padding: 12px; border-radius: 10px; white-space: pre-wrap; max-width: 900px; min-height: 200px; }
+</style>
+</head>
+<body>
+<h1>Diagnostica audio</h1>
+<p>Prova i test uno alla volta con le AirPods. Ogni test suona un tono per 4 secondi. Annota quali senti, poi premi «Copia risultati» e incolla il testo.</p>
+<div>
+  <button data-test="osc" data-hint="interactive">1 · Tono semplice</button>
+  <button data-test="worklet" data-hint="interactive">2 · Tono con AudioWorklet</button>
+  <button data-test="worklet" data-hint="playback">3 · AudioWorklet, buffer grande</button>
+  <button data-test="osc" data-hint="interactive" data-rate="48000">4 · Tono semplice a 48 kHz</button>
+  <button class="stop" id="copy">Copia risultati</button>
+</div>
+<pre id="log"></pre>
+<script>
+const $log = document.getElementById('log');
+const t0 = performance.now();
+function log(s) { $log.textContent += `[${((performance.now() - t0) / 1000).toFixed(1)} s] ${s}\n`; }
+log(`Browser: ${navigator.userAgent}`);
+
+const workletSrc = `
+class Tone extends AudioWorkletProcessor {
+  constructor() { super(); this.ph = 0; }
+  process(inputs, outputs) {
+    const out = outputs[0];
+    for (let i = 0; i < out[0].length; i++) {
+      const v = 0.15 * Math.sin(this.ph); this.ph += 2 * Math.PI * 330 / sampleRate;
+      for (const ch of out) ch[i] = v;
+    }
+    return true;
+  }
+}
+registerProcessor('tone', Tone);`;
+
+async function run(btn) {
+  const { test, hint, rate } = btn.dataset;
+  log(`— ${btn.textContent}`);
+  let ctx;
+  try {
+    const opts = { latencyHint: hint };
+    if (rate) opts.sampleRate = Number(rate);
+    ctx = new AudioContext(opts);
+    ctx.addEventListener('error', (e) => log(`ERRORE contesto: ${e.message || e.type}`));
+    ctx.onstatechange = () => log(`stato: ${ctx.state}`);
+    await ctx.resume();
+    log(`sampleRate ${ctx.sampleRate} · baseLatency ${(ctx.baseLatency * 1000).toFixed(1)} ms · outputLatency ${((ctx.outputLatency || 0) * 1000).toFixed(1)} ms · sinkId "${ctx.sinkId ?? 'n/d'}"`);
+    let node;
+    if (test === 'osc') {
+      node = ctx.createOscillator();
+      node.frequency.value = 440;
+      const g = ctx.createGain(); g.gain.value = 0.15;
+      node.connect(g).connect(ctx.destination);
+      node.start();
+    } else {
+      const url = URL.createObjectURL(new Blob([workletSrc], { type: 'text/javascript' }));
+      await ctx.audioWorklet.addModule(url);
+      node = new AudioWorkletNode(ctx, 'tone', { outputChannelCount: [2] });
+      node.onprocessorerror = () => log('ERRORE nel processore');
+      node.connect(ctx.destination);
+    }
+    const startTime = ctx.currentTime;
+    await new Promise((r) => setTimeout(r, 4000));
+    log(`tempo audio trascorso: ${(ctx.currentTime - startTime).toFixed(2)} s su 4 (se ~0 il motore è fermo) · stato ${ctx.state}`);
+  } catch (err) {
+    log(`ECCEZIONE: ${err.name}: ${err.message}`);
+  } finally {
+    if (ctx) await ctx.close().catch(() => {});
+  }
+}
+
+for (const b of document.querySelectorAll('button[data-test]')) b.addEventListener('click', () => run(b));
+document.getElementById('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($log.textContent); log('copiato negli appunti'); }
+  catch { log('copia non riuscita: seleziona il testo a mano'); }
+});
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+  navigator.mediaDevices.addEventListener('devicechange', () => log('cambio dei dispositivi audio'));
+}
+</script>
+</body>
+</html>
