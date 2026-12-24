@@ -8,6 +8,8 @@ import {
 import { NUM_MOD_SLOTS } from '../dsp/modulators.js';
 import { TELE, TELE_SIZE, trackTele, BEAT_WRAP, FRAME_WRAP } from '../telemetry.js';
 import { CLOCK_SOURCE } from '../dsp/clock.js';
+import { MasterRecorder } from '../dsp/recorder.js';
+import { TAPE_STATE } from '../dsp/tapeLooper.js';
 import { PEAK_BIN_SHIFT } from '../dsp/sampleBuffer.js';
 import { NUM_VOICES } from '../dsp/sampler.js';
 import { MAX_GRAINS, GRAIN_PEAK_BINS } from '../dsp/grains.js';
@@ -48,6 +50,15 @@ class ScalpelloProcessor extends AudioWorkletProcessor {
     this.teleEvery = Math.max(1, Math.round(sampleRate / MAX_BLOCK / 30)); // ~30 Hz
     this.teleCounter = 0;
     this.grainTeleCounter = 0;
+
+    // Registrazione del master: il messaggio è preallocato, postMessage ne fa una copia.
+    const recMsg = { type: 'mrec', L: null, R: null, n: 0 };
+    this.recorder = new MasterRecorder((L, R, n) => {
+      recMsg.L = L;
+      recMsg.R = R;
+      recMsg.n = n;
+      this.port.postMessage(recMsg);
+    });
 
     this.port.onmessage = (e) => this.onMessage(e.data);
   }
@@ -95,6 +106,28 @@ class ScalpelloProcessor extends AudioWorkletProcessor {
       case 'load':
         // I Float32Array arrivano trasferiti: il motore li copia a pezzi nel proprio buffer.
         this.engine.loadSample(msg.track, msg.L, msg.R, msg.length);
+        break;
+      case 'getSample': {
+        // Copia a pezzi, su richiesta, per il salvataggio: un campione intero in un colpo
+        // solo fermerebbe l'audio troppo a lungo.
+        const tr = this.engine.tracks[msg.track];
+        if (!tr) break;
+        const sb = tr.sample;
+        const state = tr.tape.state;
+        const busy = state === TAPE_STATE.RECORDING || state === TAPE_STATE.OVERDUB || state === TAPE_STATE.LOADING;
+        const length = state === TAPE_STATE.EMPTY ? 0 : sb.length;
+        const end = Math.min(length, msg.offset + msg.count);
+        const L = sb.L.slice(Math.min(msg.offset, end), end);
+        const R = sb.R.slice(Math.min(msg.offset, end), end);
+        this.port.postMessage({ type: 'sample', id: msg.id, busy, length, L, R }, [L.buffer, R.buffer]);
+        break;
+      }
+      case 'masterRec':
+        if (msg.on) this.recorder.start();
+        else {
+          this.recorder.stop();
+          this.port.postMessage({ type: 'mrecEnd' });
+        }
         break;
       case 'getPeaks': {
         const tr = this.engine.tracks[msg.track];
@@ -218,6 +251,7 @@ class ScalpelloProcessor extends AudioWorkletProcessor {
       }
     }
 
+    this.recorder.process(outL, outR, n);
     this.writeTelemetry(n);
 
     this.busyMs += now() - t0;

@@ -15,6 +15,8 @@ import { Display } from './display.js';
 import { PlayPanel } from './playPanel.js';
 import { MAX_SAMPLE_SECONDS } from '../audio.js';
 import { MidiPanel, paramLabel } from './midiPanel.js';
+import { ProjectPanel, clockText } from './projectPanel.js';
+import { ProjectManager } from '../projects.js';
 
 const PEAKS_INTERVAL_MS = 200;
 const AUTO_RESTART_DELAY_MS = 600;
@@ -66,6 +68,7 @@ export class App {
         <nav class="tracks" role="tablist" aria-label="Tracce"></nav>
         <div class="status">
           <label class="bpm">BPM <input type="number" min="40" max="240" step="0.1" inputmode="decimal" /></label>
+          <button class="file-btn" title="Progetti, esportazione e registrazione del master (P in Nastro)">FILE</button>
           <button class="midi-btn" title="MIDI: dispositivi, clock, learn (M)">MIDI</button>
           <span class="cpu" title="Carico del worklet audio">DSP —</span>
         </div>
@@ -94,7 +97,7 @@ export class App {
       <section class="mixrow hidden"></section>
       <div class="overlay start-overlay">
         <button class="start-btn">TOCCA PER AVVIARE L'AUDIO</button>
-        <p class="hint">1–4 tracce · Shift+1–7 o [ ] pagine · spazio play/stop · R rec · L carica · Q quant · I mic · B banco encoder · M MIDI<br>
+        <p class="hint">1–4 tracce · Shift+1–7 o [ ] pagine · spazio play/stop · R rec · L carica · Q quant · I mic · B banco encoder · M MIDI · P file (in Nastro)<br>
         In Poly/Slice: A W S E D F T G Y H U J K suonano, Z/X cambiano ottava o banco.</p>
       </div>
       <div class="overlay resume-overlay hidden"><button class="resume-btn">AUDIO SOSPESO — TOCCA PER RIPRENDERE</button></div>
@@ -223,6 +226,7 @@ export class App {
     });
 
     this.setupMidi();
+    this.setupProjects();
 
     $('.start-btn').addEventListener('click', () => this.startAudio());
     $('.resume-btn').addEventListener('click', () => this.audio.resume());
@@ -280,6 +284,42 @@ export class App {
       console.error(err);
       this.toast(`Impossibile avviare l'audio: ${err.message}`);
     }
+  }
+
+  // ——— Progetti ———
+
+  setupProjects() {
+    this.projects = new ProjectManager(this.store, this.audio, this.midi);
+    this.projects.onLoaded = () => {
+      this.releaseKeys();
+      this.selectTrack(this.track);
+      this.$bpm.value = this.store.get(paramIndex('bpm')).toFixed(1);
+      this.lastPeaksVersion = -1;
+      this.display.seamUntil = 0;
+    };
+    this.projectPanel = new ProjectPanel(this.projects, {
+      ensureAudio: () => this.ensureAudio(),
+      toast: (text) => this.toast(text),
+    });
+    this.root.appendChild(this.projectPanel.el);
+    this.$fileBtn = this.root.querySelector('.file-btn');
+    this.$fileBtn.addEventListener('click', () => {
+      if (this.learning) this.setLearning(false);
+      if (this.assigning) this.setAssigning(false);
+      this.releaseKeys();
+      this.projectPanel.show();
+    });
+    window.addEventListener('beforeunload', (e) => { if (this.audio.masterRecording) e.preventDefault(); });
+  }
+
+  // Con la registrazione del master in corso il pulsante FILE mostra il tempo.
+  refreshRecording() {
+    const on = this.audio.masterRecording;
+    const text = on ? `● ${clockText(this.audio.masterSeconds)}` : 'FILE';
+    if (this.$fileBtn.textContent === text) return;
+    this.$fileBtn.textContent = text;
+    this.$fileBtn.classList.toggle('recording', on);
+    if (this.projectPanel.visible) this.projectPanel.refreshRec();
   }
 
   // ——— MIDI ———
@@ -760,6 +800,10 @@ export class App {
     window.addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (this.projectPanel.visible) { // niente scorciatoie dietro al pannello
+        if (e.code === 'Escape') this.projectPanel.hide();
+        return;
+      }
       const mode = this.sourceMode();
 
       // Note dalla tastiera del computer (Poly/Slice)
@@ -803,6 +847,7 @@ export class App {
         case 'BracketLeft': this.stepPage(-1); break;
         case 'BracketRight': this.stepPage(1); break;
         case 'KeyB': this.setBank((this.banks[this.page] || 0) + 1); break;
+        case 'KeyP': this.releaseKeys(); this.projectPanel.show(); break;
         case 'KeyM': if (this.midiPanel.visible) this.midiPanel.hide(); else this.midiPanel.show(); break;
         case 'Escape':
           if (this.midiPanel.visible) this.midiPanel.hide();
@@ -841,6 +886,7 @@ export class App {
 
   frame() {
     this.store.flush();
+    this.refreshRecording();
     const tele = this.audio.tele;
     const t = this.track;
 

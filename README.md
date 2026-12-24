@@ -67,3 +67,13 @@ Web MIDI esiste in Chrome, Edge, Opera e Firefox su computer e in Chrome su Andr
 - **Note**: alla traccia selezionata, oppure (CANALI 1–4) canale N → traccia N. Il note off va sempre alla traccia del note on.
 - **Clock**: INTERNO o ESTERNO (segue il clock MIDI dell'ingresso; il BPM diventa di sola lettura). CLOCK OUT invia il clock sull'uscita scelta, con Start alla battuta successiva.
 - **LEARN**: tocca LEARN, poi un encoder o un pulsante (anche di altre pagine o tracce), poi muovi un controllo MIDI. L'encoder mostra il CC associato. Le associazioni stanno nel pannello e restano salvate nel browser.
+
+## Progetti, esportazione, installazione
+
+Pulsante **FILE** (o tasto P in NASTRO).
+
+- **SALVA / APRI**: parametri, associazioni CC e audio delle 4 tracce, nel browser (IndexedDB). Aprendo un progetto le tracce restano ferme. Una traccia che sta registrando o facendo overdub va fermata prima di salvare.
+- **ESPORTA / IMPORTA .ZIP**: `project.json` più un WAV float 32 bit per traccia.
+- **REGISTRA WAV**: registra il master in tempo reale (24 bit stereo, massimo 10 minuti). Si ferma dallo stesso pannello; il pulsante FILE mostra il tempo.
+- **Installazione**: iPhone/iPad da Safari, Condividi → Aggiungi alla schermata Home; Chrome/Edge, icona di installazione nella barra degli indirizzi. Dopo la prima apertura funziona offline.
+- Il browser può cancellare i progetti salvati (Safari: dopo 7 giorni senza visite se l'app non è nella schermata Home). La copia sicura è lo .zip.

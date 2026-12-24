@@ -66,6 +66,14 @@ export class MidiManager {
     } catch { /* storage pieno o negato: le impostazioni valgono per questa sessione */ }
   }
 
+  /** Associazioni CC di un progetto: sostituiscono quelle correnti (se il progetto ne ha). */
+  loadMap(list) {
+    if (!Array.isArray(list) || list.length === 0) return;
+    this.map.fromJSON(list);
+    this.save();
+    this._changed();
+  }
+
   get ready() {
     return !!this.access;
   }

@@ -164,3 +164,14 @@ Scelte non definite dalle specifiche: si è presa l'opzione più semplice e port
 - Al massimo 3 riavvii automatici in 30 s, poi un overlay chiede un tocco: un errore a raffica indica un problema che il riavvio non risolve.
 - Dopo un guasto il contesto nuovo usa `latencyHint: 'playback'` (buffer più grande): con il Bluetooth la latenza è già alta e un buffer piccolo è un sospettato. Non verificato su AirPods reali.
 - Anche `processorerror` del worklet (eccezione nel DSP) passa dallo stesso percorso.
+
+## Progetti ed esportazione
+- **Contenuto**: parametri per id (solo quelli diversi dal default), associazioni CC, audio di ogni traccia. Non si salvano lo stato play/stop, la traccia selezionata, la pagina, le code di delay e riverbero. Aprendo un progetto le tracce restano ferme: nessun suono a sorpresa.
+- **MIDI nel progetto**: le associazioni del progetto sostituiscono quelle correnti solo se ne ha; dispositivi e clock restano quelli del computer.
+- **Chiave**: il nome. Salvare sopra un progetto diverso da quello aperto chiede conferma.
+- **Audio**: Float32 senza perdite in IndexedDB; nello zip un WAV float 32 per traccia. All'apertura passa dal normale caricamento di un file, che ricampiona se il sample rate è diverso.
+- **Lettura dal worklet**: a pezzi di 65536 campioni, uno per messaggio, per non fermare l'audio.
+- **Zip**: scritto e letto con codice interno (nessuna dipendenza), senza compressione; in lettura accetta anche deflate.
+- **WAV del master**: registrazione in tempo reale dell'uscita dopo il limiter, a blocchi di 8192 campioni (`MasterRecorder`, portabile). 24 bit senza dither. Limite di 10 minuti (~170 MB in memoria).
+- **Salvataggio del file**: un pulsante esplicito; su touch usa il foglio di condivisione, altrove il download.
+- **PWA**: service worker generato a ogni build da `sw.template.js`. Pagine prima dalla rete (timeout 3 s), il resto prima dalla cache. Su GitHub Pages mancano COOP/COEP, quindi lì i parametri viaggiano a messaggi: non si è aggiunto un service worker che li inietti.

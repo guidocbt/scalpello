@@ -4,8 +4,13 @@ import workletUrl from './worklet/processor.js?worker&url';
 import { PARAM_COUNT } from './params.js';
 import { TELE_SIZE } from './telemetry.js';
 import { decodeAudioFile } from './io/decode.js';
+import { wavHeader, encodePcm24 } from './io/wav.js';
 
 export const MAX_SAMPLE_SECONDS = 60;
+export const MAX_MASTER_SECONDS = 600; // ~170 MB a 48 kHz, 24 bit stereo
+
+const SAMPLE_CHUNK = 65536;
+const REPLY_TIMEOUT_MS = 3000;
 
 export class AudioBridge {
   constructor(store) {
@@ -24,6 +29,11 @@ export class AudioBridge {
     // Ultimo file caricato per traccia, per ricaricarlo dopo un riavvio.
     this.files = new Map();
     this.visibilityBound = false;
+    this.replies = new Map(); // id della richiesta → resolve
+    this.requestId = 0;
+    // Registrazione del master in corso: { parts, frames, sampleRate, done }
+    this.master = null;
+    this.onMasterEnd = null; // (risultato) quando la registrazione è chiusa
   }
 
   get running() {
@@ -92,6 +102,7 @@ export class AudioBridge {
    * (REC) vivevano solo nel worklet e vanno perse. Il microfono resta spento.
    */
   async restart() {
+    this._finishMaster(); // ciò che è arrivato prima del guasto non va perso
     const old = this.ctx;
     if (old) {
       old.onstatechange = null;
@@ -188,6 +199,68 @@ export class AudioBridge {
     return r;
   }
 
+  _request(msg) {
+    return new Promise((resolve, reject) => {
+      const id = ++this.requestId;
+      const timer = setTimeout(() => {
+        this.replies.delete(id);
+        reject(new Error('il motore audio non risponde'));
+      }, REPLY_TIMEOUT_MS);
+      this.replies.set(id, (r) => { clearTimeout(timer); resolve(r); });
+      this.node.port.postMessage({ ...msg, id });
+    });
+  }
+
+  /** Copia dell'audio di una traccia: { L, R, sampleRate } oppure null se è vuota. */
+  async readSample(track) {
+    let L = null, R = null, offset = 0, length = 0;
+    do {
+      const r = await this._request({ type: 'getSample', track, offset, count: SAMPLE_CHUNK });
+      if (r.busy) throw new Error(`la traccia ${track + 1} sta registrando o caricando: premi STOP`);
+      if (!L) {
+        length = r.length;
+        if (length < 2) return null;
+        L = new Float32Array(length);
+        R = new Float32Array(length);
+      } else if (r.length !== length) {
+        throw new Error(`la traccia ${track + 1} è cambiata durante il salvataggio`);
+      }
+      L.set(r.L, offset);
+      R.set(r.R, offset);
+      offset += r.L.length;
+    } while (offset < length);
+    return { L, R, sampleRate: this.sampleRate };
+  }
+
+  get masterRecording() {
+    return !!this.master && !this.master.stopping;
+  }
+
+  get masterSeconds() {
+    return this.master ? this.master.frames / this.master.sampleRate : 0;
+  }
+
+  startMasterRec() {
+    if (!this.node || this.master) return false;
+    this.master = { parts: [], frames: 0, sampleRate: this.sampleRate, stopping: false };
+    this.node.port.postMessage({ type: 'masterRec', on: true });
+    return true;
+  }
+
+  stopMasterRec() {
+    if (!this.masterRecording) return;
+    this.master.stopping = true;
+    this.node.port.postMessage({ type: 'masterRec', on: false });
+  }
+
+  _finishMaster() {
+    const m = this.master;
+    if (!m) return;
+    this.master = null;
+    const blob = new Blob([wavHeader(m.frames, m.sampleRate, 24, 1), ...m.parts], { type: 'audio/wav' });
+    if (this.onMasterEnd) this.onMasterEnd({ blob, seconds: m.frames / m.sampleRate });
+  }
+
   requestPeaks(track) {
     if (this.node) this.node.port.postMessage({ type: 'getPeaks', track });
   }
@@ -195,6 +268,18 @@ export class AudioBridge {
   onMessage(msg) {
     if (msg.type === 'tele') this.tele.set(msg.data);
     else if (msg.type === 'peaks' && this.onPeaks) this.onPeaks(msg);
+    else if (msg.type === 'sample') {
+      const resolve = this.replies.get(msg.id);
+      if (resolve) { this.replies.delete(msg.id); resolve(msg); }
+    } else if (msg.type === 'mrec' && this.master) {
+      const m = this.master;
+      const n = Math.min(msg.n, MAX_MASTER_SECONDS * m.sampleRate - m.frames);
+      if (n > 0) {
+        m.parts.push(encodePcm24(msg.L, msg.R, n));
+        m.frames += n;
+      }
+      if (n < msg.n) this.stopMasterRec();
+    } else if (msg.type === 'mrecEnd') this._finishMaster();
   }
 
   get sampleRate() {

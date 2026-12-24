@@ -241,7 +241,7 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 }
 
 /* MIDI */
-.midi-btn {
+.midi-btn, .file-btn {
   background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
   font: inherit; font-weight: 700; padding: 5px 10px; cursor: pointer; letter-spacing: 0.06em;
 }
@@ -256,22 +256,22 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
   outline: 1px dashed var(--mod); outline-offset: -3px; cursor: crosshair;
 }
 #app.learning .enc.learn-target, #app.learning button.learn-target { outline: 2px solid var(--mod); outline-offset: -3px; }
-.midi-panel { justify-content: flex-start; overflow-y: auto; }
-.midi-panel .sheet {
+:is(.midi-panel, .project-panel) { justify-content: flex-start; overflow-y: auto; }
+:is(.midi-panel, .project-panel) .sheet {
   width: min(560px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
   padding: 16px; display: flex; flex-direction: column; gap: 12px; margin: auto 0;
 }
 .sheet-head { display: flex; justify-content: space-between; align-items: center; letter-spacing: 0.12em; }
-.midi-panel button {
+:is(.midi-panel, .project-panel) button {
   background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
   padding: 8px 12px; font: inherit; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; cursor: pointer;
 }
-.midi-panel button.on { background: var(--accent); border-color: var(--accent); color: var(--bg); }
-.midi-panel button:disabled { opacity: 0.35; cursor: default; }
-.midi-panel .seg { display: inline-flex; }
-.midi-panel .seg button { border-radius: 0; }
-.midi-panel .seg button:first-child { border-radius: 8px 0 0 8px; }
-.midi-panel .seg button:last-child { border-radius: 0 8px 8px 0; border-left: 0; }
+:is(.midi-panel, .project-panel) button.on { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+:is(.midi-panel, .project-panel) button:disabled { opacity: 0.35; cursor: default; }
+:is(.midi-panel, .project-panel) .seg { display: inline-flex; }
+:is(.midi-panel, .project-panel) .seg button { border-radius: 0; }
+:is(.midi-panel, .project-panel) .seg button:first-child { border-radius: 8px 0 0 8px; }
+:is(.midi-panel, .project-panel) .seg button:last-child { border-radius: 0 8px 8px 0; border-left: 0; }
 .m-status { color: var(--dim); font-size: 13px; line-height: 1.5; margin: 0; }
 .m-body { display: flex; flex-direction: column; gap: 12px; }
 .m-body.hidden, .m-enable.hidden { display: none; }
@@ -289,3 +289,19 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 .m-map li span:first-child { font-family: var(--mono); color: var(--dim); font-size: 12px; }
 .m-map li.empty { display: block; color: var(--dim); border: 0; }
 .m-map li button { padding: 4px 10px; }
+
+/* FILE */
+.file-btn.recording, .project-panel button.recording { background: var(--rec); border-color: var(--rec); color: #212529; }
+.project-panel.busy .sheet { cursor: progress; }
+.project-panel.busy .sheet button:not(.p-close) { opacity: 0.35; pointer-events: none; }
+.project-panel .p-name {
+  flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+  border-radius: 8px; padding: 0 10px; height: 36px; font-size: 16px; /* sotto i 16px iOS ingrandisce la pagina */
+}
+.project-panel .p-download { background: var(--accent); color: var(--bg); border-color: var(--accent); word-break: break-all; }
+.project-panel .p-download.hidden { display: none; }
+.project-panel .p-list li { display: flex; align-items: center; gap: 8px; }
+.project-panel .p-list li span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: inherit; color: inherit; font-size: 13px; }
+.project-panel .p-list li small { color: var(--dim); }
+.project-panel .p-status:empty { display: none; }
+.project-panel .m-hint { font-size: 12px; color: var(--dim); margin: 0; }
