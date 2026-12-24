@@ -882,7 +882,9 @@ export class App {
       });
       const k = (n) => this.store.get(trackParamIndex(t, `mod${s + 1}.${n}`));
       mv.slot = s;
-      mv.type = this.modType();
+      const type = this.modType();
+      if (mv.type !== type) this.modHist.fill(0); // la storia del tipo precedente non vale più
+      mv.type = type;
       mv.out = out;
       mv.hist = this.modHist;
       mv.histPos = this.modHistPos;

@@ -101,7 +101,8 @@ export class Display {
 
   // Pagina MOD: storia dell'uscita dello slot (LFO/ENV) o i passi del sequencer (SEQ).
   _drawMod(g, x0, y0, w, h, mv) {
-    const top = y0 + 18, bh = h - 30;
+    // In basso resta una riga libera per le destinazioni: il grafico non ci passa sopra.
+    const top = y0 + 18, bh = h - 38;
     const unipolar = mv.type === 1;
     const yOf = (v) => (unipolar ? top + bh - v * bh : top + bh / 2 - v * (bh / 2 - 2));
     g.fillStyle = C.grid;
