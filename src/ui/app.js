@@ -902,7 +902,8 @@ export class App {
       gv.on = this.store.get(trackParamIndex(t, 'grains.on')) >= 0.5;
       this.display.draw(tele, t, 'grains', gv);
     } else {
-      this.display.draw(tele, t, this.page === 'colore' ? 'color' : null);
+      this.display.draw(tele, t, this.page === 'colore' ? 'color' : null,
+        { compOn: this.store.get(trackParamIndex(t, 'color.ratio')) > 1.001 });
     }
     requestAnimationFrame(() => this.frame());
   }
